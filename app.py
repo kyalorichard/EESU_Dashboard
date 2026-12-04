@@ -6545,7 +6545,7 @@ else:
 def render_top_feedback_bar():
     """Render a single-click floating link that opens the feedback form."""
     feedback_url = (        
-        "https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=DQSIkWdsW0yxEjajBLZtrQAAAAAAAAAAAAO__b3G1RtUQkJBUDA2VkE1OEhQU1ZVVDFNRzRTNEEyRy4u"
+        "https://forms.cloud.microsoft/pages/responsepage.aspx?id=aFcOUAlSoUeqnjS7rLiI3qySeSQVs0tBnRQzl3ZqVUtUMUNMWUFVRDBTMU5EQUJHVVVUWUJHODNKSC4u&route=shorturl"
     )
 
     components.html(
