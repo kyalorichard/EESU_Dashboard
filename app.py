@@ -1048,14 +1048,18 @@ def render_classic_filter_header():
     """, unsafe_allow_html=True)
 def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> pd.Series:
     """
-    Search every table column with AND, OR, NOT and exact quoted phrases.
-    Boolean precedence is NOT > AND > OR. Adjacent terms are treated as AND,
-    so simple multi-word searches remain intuitive (e.g. Kenya protest).
+    Boolean table search across all visible Data Preview columns.
+    Supported:
+    - AND: Kenya AND negative
+    - OR: Kenya OR Uganda
+    - NOT: Kenya NOT positive
+    - quoted phrases: "civil society" AND Kenya
+    Default behavior:
+    - Multiple words without operators are treated as AND.
+      Example: Kenya negative = Kenya AND negative
     """
-    if table_df is None:
+    if table_df is None or table_df.empty:
         return pd.Series(dtype=bool)
-    if table_df.empty:
-        return pd.Series(False, index=table_df.index)
     query = str(search_text or "").strip()
     if not query:
         return pd.Series(True, index=table_df.index)
@@ -1064,70 +1068,63 @@ def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> p
         if (
             pd.api.types.is_object_dtype(table_df[col])
             or pd.api.types.is_string_dtype(table_df[col])
-            or isinstance(table_df[col].dtype, pd.CategoricalDtype)
+            or pd.api.types.is_categorical_dtype(table_df[col])
             or pd.api.types.is_numeric_dtype(table_df[col])
             or pd.api.types.is_datetime64_any_dtype(table_df[col])
         )
     ]
     if not searchable_cols:
         return pd.Series(False, index=table_df.index)
-    row_text = pd.Series("", index=table_df.index, dtype="object")
+    # Build one searchable text string per row
+    row_text = pd.Series("", index=table_df.index)
     for col in searchable_cols:
-        row_text = row_text + " " + table_df[col].fillna("").astype(str).str.casefold()
-    tokens = re.findall(r'"[^"]*"|\bAND\b|\bOR\b|\bNOT\b|[^\s"]+|"[^"]*', query, flags=re.IGNORECASE)
+        row_text = row_text + " " + (
+            table_df[col]
+            .fillna("")
+            .astype(str)
+            .str.lower()
+        )
+    # Tokenize quoted phrases and Boolean operators
+    tokens = re.findall(r'"[^"]+"|\bAND\b|\bOR\b|\bNOT\b|[^\s]+', query, flags=re.IGNORECASE)
     if not tokens:
         return pd.Series(True, index=table_df.index)
-    # Reject malformed quotes/operators rather than silently returning misleading results.
-    if any(token.count('"') == 1 for token in tokens):
-        raise ValueError('Close exact phrases with a quotation mark (").')
-    normalized = [t.upper() if t.upper() in {"AND", "OR", "NOT"} else t for t in tokens]
-    if normalized[0] in {"AND", "OR"} or normalized[-1] in {"AND", "OR", "NOT"}:
-        raise ValueError("Boolean operators must appear between search terms.")
-    for i, token in enumerate(normalized):
-        if token in {"AND", "OR"} and (i == 0 or i == len(normalized)-1 or normalized[i-1] in {"AND", "OR", "NOT"} or normalized[i+1] in {"AND", "OR"}):
-            raise ValueError("Use AND, OR and NOT between valid search terms.")
-        if token == "NOT" and (i == len(normalized)-1 or normalized[i+1] in {"AND", "OR", "NOT"}):
-            raise ValueError("NOT must be followed by a search term.")
-    def term_mask(token):
-        term = token[1:-1] if token.startswith('"') and token.endswith('"') else token
-        return row_text.str.contains(term.casefold(), regex=False, na=False)
-    # Recursive-descent parser: unary NOT, then AND (including implicit AND), then OR.
-    position = 0
-    def parse_primary():
-        nonlocal position
-        if position >= len(normalized) or normalized[position] in {"AND", "OR", "NOT"}:
-            raise ValueError("Expected a search term.")
-        token = normalized[position]
-        position += 1
-        return term_mask(token)
-    def parse_unary():
-        nonlocal position
-        if position < len(normalized) and normalized[position] == "NOT":
-            position += 1
-            return ~parse_unary()
-        return parse_primary()
-    def parse_and():
-        nonlocal position
-        result = parse_unary()
-        while position < len(normalized) and normalized[position] not in {"OR"}:
-            if normalized[position] == "AND":
-                position += 1
-                result &= parse_unary()
-            elif normalized[position] == "NOT" or normalized[position] not in {"OR"}:
-                # Adjacent terms are implicitly ANDed.
-                result &= parse_unary()
-        return result
-    def parse_or():
-        nonlocal position
-        result = parse_and()
-        while position < len(normalized) and normalized[position] == "OR":
-            position += 1
-            result |= parse_and()
-        return result
-    result = parse_or()
-    if position != len(normalized):
-        raise ValueError("Unable to interpret the complete search expression.")
-    return result
+    def term_mask(term: str) -> pd.Series:
+        term = term.strip().strip('"').lower()
+        if not term:
+            return pd.Series(True, index=table_df.index)
+        return row_text.str.contains(term, regex=False, na=False)
+    # If no Boolean operators are used, default to AND search
+    has_boolean = any(t.upper() in {"AND", "OR", "NOT"} for t in tokens)
+    if not has_boolean:
+        mask = pd.Series(True, index=table_df.index)
+        for term in tokens:
+            mask &= term_mask(term)
+        return mask
+    # Boolean parser: left-to-right evaluation
+    mask = None
+    current_op = "AND"
+    negate_next = False
+    for token in tokens:
+        upper = token.upper()
+        if upper in {"AND", "OR"}:
+            current_op = upper
+            continue
+        if upper == "NOT":
+            negate_next = True
+            continue
+        this_mask = term_mask(token)
+        if negate_next:
+            this_mask = ~this_mask
+            negate_next = False
+        if mask is None:
+            mask = this_mask
+        elif current_op == "AND":
+            mask &= this_mask
+        elif current_op == "OR":
+            mask |= this_mask
+    if mask is None:
+        return pd.Series(True, index=table_df.index)
+    return mask
 def render_professional_data_preview(
     df,
     title="Search and export EU SEE alerts",
@@ -1135,8 +1132,9 @@ def render_professional_data_preview(
     remove_vertical_scroll=True,
 ):
     """Render a clean, searchable table with clickable report links."""
-    if df is None:
-        df = pd.DataFrame()
+    if df is None or df.empty:
+        st.info("No records are available for the current filter selection.")
+        return
     DATA_PREVIEW_STANDARD_HEIGHT = 460
     # Use Streamlit's automatic table height when vertical scrolling is disabled.
     # Horizontal scrolling remains available when the table has many columns.
@@ -1319,49 +1317,33 @@ def render_professional_data_preview(
         # -----------------------------------------------------
         # SEARCH
         # -----------------------------------------------------
-        st.markdown("**Search alerts**")
         search_text = st.text_input(
-            "Search alerts",
+            "Search table",
             value="",
-            placeholder="Enter keywords or phrases...",
-            label_visibility="collapsed",
+            placeholder=(
+                'Use Boolean search, e.g. Kenya AND negative, '
+                'Uganda OR Kenya, '
+                '"civil society" NOT positive.'
+            ),
             key=f"{key}_search",
         )
-        st.caption(
-            'Use AND to narrow your search, OR to broaden it, NOT to exclude terms, '
-            'and quotation marks (" ") to search for exact phrases.'
-        )
-        with st.expander("ⓘ View search examples", expanded=False):
-            st.markdown(
-                """
-                <div style="background:#F8F5FA;border:1px solid #E7D4F1;border-radius:12px;padding:12px 14px;color:#344054;font-family:var(--eusee-font);">
-                  <p><strong style="color:#660094;">AND</strong> &nbsp; <b>Kenya AND protest</b><br><span style="color:#667085;">Finds records containing both terms.</span></p>
-                  <p><strong style="color:#660094;">OR</strong> &nbsp; <b>Uganda OR Kenya</b><br><span style="color:#667085;">Finds records containing either or both terms.</span></p>
-                  <p><strong style="color:#660094;">NOT</strong> &nbsp; <b>protest NOT violence</b><br><span style="color:#667085;">Finds records containing protest but excludes violence.</span></p>
-                  <p><strong style="color:#660094;">" "</strong> &nbsp; <b>"civil society"</b><br><span style="color:#667085;">Finds records containing the exact phrase.</span></p>
-                  <span style="color:#667085;">Use Boolean operators in uppercase.</span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
         table_df = display_df.copy()
         active_filter_rows = len(table_df)
         search_text_clean = " ".join(
             str(search_text or "").split()
         ).strip()
-        search_error = None
         if search_text_clean:
-            try:
-                table_df = table_df.loc[
-                    _build_fast_table_search_mask(table_df, search_text_clean)
-                ].copy()
-            except ValueError as exc:
-                search_error = str(exc)
-                table_df = table_df.iloc[0:0].copy()
+            table_df = table_df.loc[
+                _build_fast_table_search_mask(
+                    table_df,
+                    search_text_clean,
+                )
+            ].copy()
         table_view = table_df.copy()
-        if search_error:
-            st.warning(f"Search syntax: {search_error}")
-        st.caption(f"Showing {len(table_view):,} of {active_filter_rows:,} alerts")
+        st.caption(
+            f"Displaying {len(table_view):,} matching records "
+            f"from {active_filter_rows:,} active-filter records. (Global filters selected do not affect the records displayed in the table below.)"
+        )
         # -----------------------------------------------------
         # ALERT-IMPACT STYLING
         # -----------------------------------------------------
@@ -6847,8 +6829,17 @@ def create_bar_chart(
         (df["raw_count"] / denominator) * 100,
         0,
     ).round(1)
+    # Small segments are labelled externally when the option is enabled.
+    try:
+        small_label_threshold = max(0.0, float(small_label_threshold))
+    except (TypeError, ValueError):
+        small_label_threshold = 2.0
     df["percent_label"] = df["percent_value"].map(
-        lambda v: f"{v:.1f}%" if v > 0 else ""
+        lambda v: (
+            f"{v:.1f}%"
+            if v > 0 and (not external_small_labels or v >= small_label_threshold)
+            else ""
+        )
     )
     max_pct = float(df["percent_value"].max()) if not df.empty else 0
     axis_max = _nice_percent_axis_max(max_pct)
@@ -6899,7 +6890,7 @@ def create_bar_chart(
         fig.update_xaxes(
             title="",
             ticksuffix="%",
-            range=[0, axis_max],
+            range=[0, axis_max + (4 if external_small_labels else 0)],
             showgrid=True,
             gridwidth=1,
             gridcolor="lightgray",
@@ -6922,7 +6913,79 @@ def create_bar_chart(
         showlegend=bool(color_col),
     )
     if horizontal:
-        fig.update_xaxes(title="", ticksuffix="%", range=[0, axis_max])
+        fig.update_xaxes(
+            title="",
+            ticksuffix="%",
+            range=[0, axis_max + (4 if external_small_labels else 0)],
+        )
+        if external_small_labels:
+            # Calculate each segment's true cumulative position in the stack.
+            # Tiny first segments get a callout above the bar start; tiny
+            # middle/end segments get a colour-matched callout to their right.
+            row_labels = list(dict.fromkeys(df[y].tolist()))
+            for row_label in row_labels:
+                row_data = df[df[y] == row_label]
+                cumulative = 0.0
+                small_index = 0
+                for cat in categories:
+                    matching = row_data[row_data[color_col] == cat]
+                    if matching.empty:
+                        continue
+                    value = float(matching["percent_value"].iloc[0])
+                    if value <= 0:
+                        continue
+                    start = cumulative
+                    end = cumulative + value
+                    cumulative = end
+                    if value >= small_label_threshold:
+                        continue
+                    bar_color = category_colors.get(cat, "#660094")
+                    if start <= 1e-9:
+                        fig.add_annotation(
+                            x=start + value / 2,
+                            y=row_label,
+                            xref="x",
+                            yref="y",
+                            text=f"{value:.1f}%",
+                            showarrow=True,
+                            arrowhead=2,
+                            arrowsize=0.8,
+                            arrowwidth=1.2,
+                            arrowcolor=bar_color,
+                            ax=0,
+                            ay=-28,
+                            bgcolor="rgba(255,255,255,0.98)",
+                            bordercolor=bar_color,
+                            borderwidth=1.4,
+                            borderpad=4,
+                            font=dict(family=CHART_FONT, size=11, color=bar_color),
+                            xanchor="center",
+                            yanchor="bottom",
+                        )
+                    else:
+                        vertical_offset = 0 if small_index % 2 == 0 else 15
+                        fig.add_annotation(
+                            x=end,
+                            y=row_label,
+                            xref="x",
+                            yref="y",
+                            text=f"{value:.1f}%",
+                            showarrow=True,
+                            arrowhead=2,
+                            arrowsize=0.8,
+                            arrowwidth=1.2,
+                            arrowcolor=bar_color,
+                            ax=42,
+                            ay=-vertical_offset,
+                            bgcolor="rgba(255,255,255,0.98)",
+                            bordercolor=bar_color,
+                            borderwidth=1.4,
+                            borderpad=4,
+                            font=dict(family=CHART_FONT, size=11, color=bar_color),
+                            xanchor="left",
+                            yanchor="middle",
+                        )
+                    small_index += 1
     else:
         fig.update_yaxes(title="", ticksuffix="%", range=[0, axis_max])
     fig.add_annotation(
@@ -6979,6 +7042,8 @@ def create_h_stacked_bar(
     normalize_labels=True,
     show_percentage_disclaimer=True,
     percentage_denominator=None,
+    external_small_labels=False,
+    small_label_threshold=2.0,
 ):
     """Create a stacked bar chart with percentages based on the chosen denominator.
     If percentage_denominator is provided, segment percentages use that total rather
@@ -7069,7 +7134,7 @@ def create_h_stacked_bar(
         fig.update_xaxes(
             title="",
             ticksuffix="%",
-            range=[0, axis_max],
+            range=[0, axis_max + (4 if external_small_labels else 0)],
             showgrid=True,
             gridwidth=1,
             gridcolor="lightgray",
@@ -7093,7 +7158,55 @@ def create_h_stacked_bar(
     )
     fig.update_layout(barmode="stack")
     if horizontal:
-        fig.update_xaxes(title="", ticksuffix="%", range=[0, axis_max])
+        fig.update_xaxes(
+            title="",
+            ticksuffix="%",
+            range=[0, axis_max + (4 if external_small_labels else 0)],
+        )
+        if external_small_labels:
+            # Tiny first segments get a callout above the start of the bar;
+            # tiny middle/end segments get a callout to the right.
+            row_labels = list(dict.fromkeys(df[y].tolist()))
+            for row_label in row_labels:
+                row_data = df[df[y] == row_label]
+                cumulative = 0.0
+                small_index = 0
+                for cat in categories:
+                    matching = row_data[row_data[color_col] == cat]
+                    if matching.empty:
+                        continue
+                    value = float(matching["percent_value"].iloc[0])
+                    if value <= 0:
+                        continue
+                    start = cumulative
+                    end = cumulative + value
+                    cumulative = end
+                    if value >= small_label_threshold:
+                        continue
+                    bar_color = category_colors.get(cat, "#660094")
+                    first_segment = start <= 1e-9
+                    fig.add_annotation(
+                        x=(start + value / 2) if first_segment else end,
+                        y=row_label,
+                        xref="x",
+                        yref="y",
+                        text=f"{value:.1f}%",
+                        showarrow=True,
+                        arrowhead=2,
+                        arrowsize=0.8,
+                        arrowwidth=1.2,
+                        arrowcolor=bar_color,
+                        ax=0 if first_segment else 42,
+                        ay=-28 if first_segment else (0 if small_index % 2 == 0 else -15),
+                        bgcolor="rgba(255,255,255,0.98)",
+                        bordercolor=bar_color,
+                        borderwidth=1.4,
+                        borderpad=4,
+                        font=dict(family=CHART_FONT, size=11, color=bar_color),
+                        xanchor="center" if first_segment else "left",
+                        yanchor="bottom" if first_segment else "middle",
+                    )
+                    small_index += 1
     else:
         fig.update_yaxes(title="", ticksuffix="%", range=[0, axis_max])
     fig.add_annotation(
@@ -9495,6 +9608,8 @@ if tab_overview is not None:
                     horizontal=True,
                     normalize_labels=False,
                     show_percentage_disclaimer=False,
+                    external_small_labels=True,
+                    small_label_threshold=2.0,
                 )
                 # Render chart in Streamlit with the info tooltip directly beside the title.
                 render_dashboard_plotly_chart(
@@ -9574,8 +9689,8 @@ if tab_overview is not None:
             }
                 # keep only existing columns, then rename
             overview_table_df = (
-                filtered_global
-                .loc[:, [c for c in cols_rename_map.keys() if c in filtered_global.columns]]
+                data
+                .loc[:, [c for c in cols_rename_map.keys() if c in data.columns]]
                 .rename(columns=cols_rename_map)
             )
                 # ---------------- Tab two data preview ------------------
@@ -9914,9 +10029,10 @@ if tab_negative is not None:
                     "Type of event": "Types of negative events",
                     "Permalink": "Report Link"          
                 }
-                # Start from the global-filtered records, then constrain this
-                # tab's searchable table to negative alerts only.
-                negative_table_df = filtered_global.copy()
+                # Build the Negative Alerts table independently of all global and
+                # tab-specific filters. The table always loads the full accessible
+                # dataset and applies only the Negative alert-impact condition.
+                negative_table_df = data.copy()
                 if "alert-impact" in negative_table_df.columns:
                     negative_table_df = negative_table_df[
                         negative_table_df["alert-impact"]
