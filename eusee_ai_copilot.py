@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlsplit
 import pandas as pd
 import streamlit as st
 try:
@@ -1097,12 +1098,82 @@ def _build_plotly_figure(
         return fig, None
     except Exception as exc:
         return None, f"The selected chart type could not be created from these results: {exc}"
+def _alert_link_map(analysis: dict) -> dict[str, str]:
+    """Build trusted title-to-URL links from alert records returned by the dataset."""
+    if not isinstance(analysis, dict):
+        return {}
+    tasks = analysis.get("tasks") or []
+    if not isinstance(tasks, list):
+        return {}
+    title_names = ("post_title", "alert title", "title", "name")
+    url_names = (
+        "permalink", "url", "link", "source url", "source_url", "alert url",
+        "alert_url", "original url", "original_url", "guid", "link url",
+    )
+    links: dict[str, str] = {}
+    for task in tasks:
+        if not isinstance(task, dict) or str(task.get("dataset", "")).casefold() != "alerts":
+            continue
+        data = task.get("result") or {}
+        records = data.get("records") or data.get("examples") or []
+        if not isinstance(records, list):
+            continue
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            lowered = {str(k).strip().casefold(): k for k in record}
+            title_col = next((lowered[n] for n in title_names if n in lowered), None)
+            url_col = next((lowered[n] for n in url_names if n in lowered), None)
+            # Some exports use descriptive URL column names. Accept only an
+            # unambiguous URL/link/permalink field, never arbitrary text.
+            if url_col is None:
+                candidates = [
+                    key for name, key in lowered.items()
+                    if any(token in name for token in ("url", "permalink", "link"))
+                ]
+                if len(candidates) == 1:
+                    url_col = candidates[0]
+            if title_col is None or url_col is None:
+                continue
+            title = str(record.get(title_col) or "").strip()
+            raw_url = html.unescape(str(record.get(url_col) or "").strip())
+            raw_url = raw_url.rstrip(".,;:)")
+            if not title or not raw_url:
+                continue
+            try:
+                parsed = urlsplit(raw_url)
+                if parsed.scheme.casefold() not in {"http", "https"} or not parsed.netloc:
+                    continue
+                # Quote spaces and unsafe characters while preserving URL syntax.
+                safe_url = quote(raw_url, safe=":/?#[]@!$&'()*+,;=%")
+            except Exception:
+                continue
+            links[title] = safe_url
+    return links
+def _apply_dataset_alert_links(answer: str, analysis: dict) -> str:
+    """Replace model-authored alert URLs with verified links from the source rows."""
+    links = _alert_link_map(analysis)
+    if not links:
+        return answer
+    # First repair links the model already attempted, including links with a
+    # wrong or malformed destination, by matching their visible alert title.
+    for title, url in sorted(links.items(), key=lambda item: len(item[0]), reverse=True):
+        escaped_title = re.escape(title)
+        markdown_pattern = re.compile(r"\[" + escaped_title + r"\]\([^\n)]*\)", re.IGNORECASE)
+        replacement = f"[{title}]({url})"
+        answer, count = markdown_pattern.subn(lambda _m, value=replacement: value, answer)
+        if count == 0:
+            # Link the plain title when the model omitted Markdown syntax.
+            plain_pattern = re.compile(r"(?<!\])(?<!\()\b" + escaped_title + r"\b(?!\])", re.IGNORECASE)
+            answer = plain_pattern.sub(lambda _m, value=replacement: value, answer)
+    return answer
 def _render_result(result: dict, key: str) -> None:
     """Render grounded answers, result tables, and configurable Plotly charts."""
     answer = str(result.get("answer", "")).strip()
-    if answer:
-        st.markdown(answer)
     analysis = result.get("analysis")
+    if answer:
+        answer = _apply_dataset_alert_links(answer, analysis if isinstance(analysis, dict) else {})
+        st.markdown(answer, unsafe_allow_html=False)
     if not isinstance(analysis, dict):
         return
     question = str(result.get("question", ""))
