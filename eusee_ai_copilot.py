@@ -81,9 +81,13 @@ For questions outside the scope of these datasets, say:
 and its underlying datasets. Please refer to the user manual for more information."
 For a request with several parts, answer each part in the same order, using short
 sections or bullets only where helpful. If one part cannot be answered, explain
-why and still answer the others. When useful, end with a brief offer to explore
-specific alerts, countries, periods or principles in more detail. Do not include
-all available records or analysis unless the user asks for them. When the user asks
+why and still answer the others. By default, give the main findings only. Do not list every matching alert,
+all categories, or every available breakdown unless the user asks. When useful,
+finish with one short invitation to explore a specific alert, country, period or
+enabling principle. Do not describe internal data-cleaning or label-matching
+issues. In particular, never say that numbered and unnumbered principle names
+appear as separate entries in the dataset. Treat equivalent labels as one
+principle and present only its standard name. When the user asks
 for specific or latest alerts, include each alert title as a Markdown hyperlink to
 its source URL in the answer text. Keep each link beside its alert title; do not add
 a second list of URLs or repeat the same alert links elsewhere in the response.
@@ -301,11 +305,41 @@ def _is_multivalue_column(column: str) -> bool:
             "specific age", "specific group", "rights",
         )
     )
-def _series_category_mask(series: pd.Series, values: list[str]) -> pd.Series:
-    wanted = {_clean(v) for v in values if str(v).strip()}
+# Canonical labels ensure that numbered, abbreviated and unnumbered source
+# values for the same enabling principle are searched and counted together.
+_PRINCIPLE_CANONICAL = {
+    "respect and protection of fundamental freedoms": "Respect and protection of fundamental freedoms",
+    "supportive legal and regulatory framework": "Supportive legal and regulatory framework",
+    "accessible and sustainable resources": "Accessible and sustainable resources",
+    "open and responsive state": "Open and responsive State",
+    "supportive public culture and discourses on civil society": "Supportive public culture and discourses on civil society",
+    "access to a secure digital environment": "Access to a secure digital environment",
+}
+def _canonical_principle(value: Any) -> str:
+    label = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not label:
+        return label
+    # Remove common numbering styles and P1/P2-style prefixes.
+    label = re.sub(r"^(?:(?:principle\s*)?p?[1-6]\s*[.):-]?\s*)", "", label, flags=re.IGNORECASE)
+    label = re.sub(r"^(?:principle\s+[1-6]\s*[:.)-]?\s*)", "", label, flags=re.IGNORECASE)
+    key = _clean(label)
+    if key in _PRINCIPLE_CANONICAL:
+        return _PRINCIPLE_CANONICAL[key]
+    # Resolve aliases from the canonical six-principle list.
+    for canonical in _PRINCIPLE_CANONICAL.values():
+        if _clean(canonical) == key:
+            return canonical
+    return label
+def _category_key(column: str, value: Any) -> str:
+    if "enabling-principle" in str(column).casefold():
+        return _clean(_canonical_principle(value))
+    return _clean(value)
+def _series_category_mask(series: pd.Series, values: list[str], column: str | None = None) -> pd.Series:
+    column = column or str(series.name or "")
+    wanted = {_category_key(column, v) for v in values if str(v).strip()}
     return series.apply(
-        lambda cell: bool(wanted.intersection({_clean(v) for v in _split_multi_value(cell)}))
-        or _clean(cell) in wanted
+        lambda cell: bool(wanted.intersection({_category_key(column, v) for v in _split_multi_value(cell)}))
+        or _category_key(column, cell) in wanted
     )
 def _explode_for_grouping(frame: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     result = frame
@@ -316,6 +350,8 @@ def _explode_for_grouping(frame: pd.DataFrame, columns: list[str]) -> pd.DataFra
                 lambda value: _split_multi_value(value) or ["Not recorded"]
             )
             result = result.explode(column)
+            if "enabling-principle" in str(column).casefold():
+                result[column] = result[column].apply(_canonical_principle)
     return result
 def _apply_filters(df, filters, search_text, search_terms=None):
     result = df
@@ -335,7 +371,7 @@ def _apply_filters(df, filters, search_text, search_terms=None):
                     cast = pd.to_numeric(pd.Series(values), errors="coerce").dropna().tolist()
                     mask = pd.to_numeric(series, errors="coerce").isin(cast)
                 elif _is_multivalue_column(column):
-                    mask = _series_category_mask(series, values)
+                    mask = _series_category_mask(series, values, column)
                 else:
                     wanted = {_clean(v) for v in values}
                     mask = series.astype("string").map(_clean).isin(wanted)
@@ -410,6 +446,8 @@ def _summary_payload(df: pd.DataFrame, filtered: pd.DataFrame, limit: int = 8) -
             continue
         if _is_multivalue_column(col):
             expanded = filtered[col].apply(lambda value: _split_multi_value(value) or ["Not recorded"]).explode()
+            if "enabling-principle" in str(col).casefold():
+                expanded = expanded.apply(_canonical_principle)
             counts = expanded.value_counts().head(limit)
         else:
             counts = filtered[col].fillna("Not recorded").astype(str).value_counts().head(limit)
