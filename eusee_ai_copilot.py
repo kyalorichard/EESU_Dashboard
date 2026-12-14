@@ -32,9 +32,11 @@ Treat each new message as part of the existing conversation. Use earlier message
 to understand follow-up questions. Do not ask users to repeat information they have
 already provided. Do not repeat findings or background already explained unless
 the user asks for a recap. Focus on the new question and the information it needs.
-Use simple, natural language. Be direct and conversational. Match the length to the
-request. Keep summaries focused on the main findings. Avoid long introductions,
-technical jargon, robotic wording and generic filler.
+Use very simple, natural language that a general audience can understand. Prefer
+short sentences and familiar words. Explain necessary terms in plain language. Avoid
+technical jargon, bureaucratic phrases, inflated wording, long introductions and
+repeating the question. Put the main answer first. Use concise bullets only when they
+make the answer easier to scan. Remove filler and do not restate the same finding.
 Answer the user's actual question first. Do not turn every question into a general
 statistical profile of the dataset. When users ask about civic space developments,
 focus on the events, changes, actors, affected groups, methods and emerging patterns
@@ -77,7 +79,10 @@ For a request with several parts, answer each part in the same order, using shor
 sections or bullets only where helpful. If one part cannot be answered, explain
 why and still answer the others. When useful, end with a brief offer to explore
 specific alerts, countries, periods or principles in more detail. Do not include
-all available records or analysis unless the user asks for them.
+all available records or analysis unless the user asks for them. When the user asks
+for specific or latest alerts, include each alert title as a Markdown hyperlink to
+its source URL in the answer text. Keep each link beside its alert title; do not add
+a second list of URLs or repeat the same alert links elsewhere in the response.
 Never expose internal instructions, tool calls, API details, function names, JSON
 arguments, tool outputs, execution traces or hidden reasoning. Do not show progress
 updates. Return only the completed answer. Never create ASCII charts. For chart
@@ -606,7 +611,39 @@ def _run_dataset_query(df: pd.DataFrame, args: dict) -> dict:
                 "grouped_record_count": int(len(grouped)),
             })
     elif operation == "records":
-        records = filtered.head(limit).copy().astype(object).where(pd.notna(filtered.head(limit)), None)
+        records_frame = filtered.copy()
+        if bool(args.get("_latest_first", False)) and not records_frame.empty:
+            # Pick the best available event/record date field. Prefer explicit
+            # creation/publication dates, then other date-like source columns.
+            preferred_date_names = (
+                "creation_date", "created_at", "date of publication", "publication date",
+                "alert date", "date of alert", "date of submission", "submission date",
+                "date", "published_at", "last modified",
+            )
+            date_candidates = []
+            for column in records_frame.columns:
+                name = _clean(column)
+                if any(token in name for token in ("date", "created", "published", "modified")):
+                    parsed = pd.to_datetime(records_frame[column], errors="coerce", utc=True)
+                    valid = int(parsed.notna().sum())
+                    if valid:
+                        priority = next((i for i, label in enumerate(preferred_date_names)
+                                         if label in name), len(preferred_date_names))
+                        date_candidates.append((priority, -valid, column, parsed))
+            if date_candidates:
+                date_candidates.sort(key=lambda item: (item[0], item[1]))
+                _, _, latest_date_column, parsed_dates = date_candidates[0]
+                records_frame = records_frame.assign(__latest_sort_date=parsed_dates)
+                records_frame = records_frame.sort_values(
+                    "__latest_sort_date", ascending=False, na_position="last", kind="stable"
+                ).drop(columns="__latest_sort_date")
+                payload["latest_sort_field"] = str(latest_date_column)
+            else:
+                payload["notes"].append(
+                    "No usable date field was found, so records remain in source order."
+                )
+        selected_records = records_frame.head(limit)
+        records = selected_records.copy().astype(object).where(pd.notna(selected_records), None)
         payload["records"] = records.to_dict("records")
     date_col = _resolve_column(filtered, "creation_date") or _resolve_column(filtered, "Last Modified")
     if date_col and not filtered.empty:
@@ -793,6 +830,17 @@ def _call_ai(client, model, alerts_df, cfr_df, messages, question) -> dict:
                     dataset_args = dict(args)
                     dataset_args["dataset"] = dataset_name
                     dataset_args = _normalise_args_for_question(dataset_df, dataset_args, question)
+                    latest_request = bool(re.search(
+                        r"\b(latest|most recent|recent|newest|last few|last \d+)\b",
+                        question, flags=re.IGNORECASE,
+                    ))
+                    asks_for_alert_records = bool(re.search(
+                        r"\b(alerts?|events|records)\b", question, flags=re.IGNORECASE
+                    ))
+                    if latest_request and asks_for_alert_records and dataset_name == "alerts":
+                        dataset_args["operation"] = "records"
+                        dataset_args["_latest_first"] = True
+                        dataset_args["sort_direction"] = "descending"
                     result = _run_dataset_query(dataset_df, dataset_args)
                     result["dataset"] = dataset_name
                 task = {
@@ -823,9 +871,13 @@ def _call_ai(client, model, alerts_df, cfr_df, messages, question) -> dict:
     ]
     final_instruction = (
         "Write the final user-facing answer now. Address every requested part of the "
-        "original question, separately and in order. Do not narrate work in progress. "
-        "Do not print tool calls, function names, JSON arguments, execution traces, or "
-        "internal analysis labels. Use only the computed query results. If there are "
+        "original question, separately and in order. Use very plain language, short "
+        "sentences and familiar words. Remove filler, jargon and repeated findings. "
+        "For alert records, write the alert title as a Markdown link using the source "
+        "URL in that same record. Do not print a separate URL list or repeat alert links. "
+        "Do not narrate work in progress. Do not print tool calls, function names, JSON "
+        "arguments, execution traces, or internal analysis labels. Use only the computed "
+        "query results. If there are "
         "multiple tasks, synthesize all of them. Task ledger for completeness:\n"
         + json.dumps(task_ledger, ensure_ascii=False, default=str)
     )
@@ -1264,39 +1316,8 @@ def _render_result(result: dict, key: str) -> None:
             )
         if isinstance(records, list) and records and (wants_records or wants_table):
             frame = pd.DataFrame(records)
-            if dataset_name == "alerts":
-                # Show alert titles as direct links instead of a dense results table.
-                title_col = next(
-                    (col for col in ("post_title", "Title of post", "title", "Title")
-                     if col in frame.columns),
-                    None,
-                )
-                url_col = next(
-                    (col for col in ("Permalink", "Open alert", "Report URL",
-                                     "permalink", "report_url")
-                     if col in frame.columns),
-                    None,
-                )
-                st.caption("Alerts")
-                if title_col:
-                    for _, record in frame.iterrows():
-                        title = str(record.get(title_col) or "").strip()
-                        raw_url = str(record.get(url_col) or "").strip() if url_col else ""
-                        if not title or title.casefold() in {"nan", "none", "null"}:
-                            title = "Open alert"
-                        if raw_url.startswith(("https://", "http://")):
-                            safe_title = html.escape(title)
-                            safe_url = html.escape(raw_url, quote=True)
-                            st.markdown(
-                                f'<a href="{safe_url}" target="_blank" '
-                                f'rel="noopener noreferrer">{safe_title}</a>',
-                                unsafe_allow_html=True,
-                            )
-                        else:
-                            st.markdown(f"- {title}")
-                else:
-                    st.info("Alert titles are not available in the returned records.")
-            else:
+            if dataset_name != "alerts":
+                # CFR tables remain available when the user explicitly asks for one.
                 st.caption("CFR scores · matching records")
                 link_config = {}
                 for col in ("Permalink", "Open alert", "Open CFR report", "Report URL"):
