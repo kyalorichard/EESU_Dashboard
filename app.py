@@ -7156,7 +7156,10 @@ def create_h_stacked_bar(
         horizontal=horizontal,
         showlegend=True,
     )
-    fig.update_layout(barmode="stack")
+    fig.update_layout(
+        barmode="stack",
+        uniformtext=dict(minsize=10, mode="hide"),
+    )
     if horizontal:
         fig.update_xaxes(
             title="",
@@ -7202,7 +7205,8 @@ def create_h_stacked_bar(
                         bordercolor=bar_color,
                         borderwidth=1.4,
                         borderpad=4,
-                        font=dict(family=CHART_FONT, size=11, color=bar_color),
+                        font=dict(family=CHART_FONT, size=12, color=bar_color),
+                        name="small-segment-callout",
                         xanchor="center" if first_segment else "left",
                         yanchor="bottom" if first_segment else "middle",
                     )
@@ -9599,6 +9603,20 @@ if tab_overview is not None:
                         "selected date range and other active filters."
                     )
             else:
+                # On narrow layouts, suppress external callout annotations to
+                # prevent crowding; the underlying segments remain hoverable.
+                st.markdown(
+                    """
+                    <style>
+                    @media (max-width: 900px) {
+                      .st-key-tab1_chart2 .annotation {
+                        display: none !important;
+                      }
+                    }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
                 fig12 = create_h_stacked_bar(
                     a2,
                     y="enabling-principle",
@@ -9624,6 +9642,26 @@ if tab_overview is not None:
                     permission_key="view_chart_overview_enabling_principles",
                     permission_label="Overview enabling-principle distribution",
                 )
+                with r1c2:
+                    st.markdown(
+                        """
+                        <div style="
+                            display:flex;align-items:center;gap:10px;
+                            margin-top:-4px;padding:9px 13px;
+                            border:1px solid #E5DFFF;border-radius:12px;
+                            background:#FAF8FF;color:#25213A;
+                            font-size:12px;line-height:1.45;">
+                          <span style="
+                              display:inline-flex;align-items:center;justify-content:center;
+                              width:25px;height:25px;flex:0 0 25px;border-radius:50%;
+                              background:#7600A8;color:white;font-weight:700;">i</span>
+                          <span><strong>Note:</strong> Small segments (under 2%) are shown
+                          outside the bar with a connector line. Hover over any segment
+                          to see exact values.</span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
             #r1c2.plotly_chart(create_h_stacked_bar(a2,y="enabling-principle",x="count",color_col="alert-impact",title="Alert distribution across enabling principles", horizontal=True),use_container_width=True,  key="tab1_chart2")
             #if is_privileged():
             fig_regions = create_h_stacked_bar(
