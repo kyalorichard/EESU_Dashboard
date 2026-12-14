@@ -1,9 +1,7 @@
 """
 EU SEE Dashboard
 ================
-
 Main Streamlit application entry point.
-
 MAINTENANCE GUIDE
 -----------------
 1. Imports and application configuration
@@ -16,13 +14,11 @@ MAINTENANCE GUIDE
 8. Global filters and dashboard navigation
 9. Dashboard views, charts, tables, and maps
 10. AI Copilot and chart rendering
-
 Keep data processing, authorization checks, and UI rendering separate when
 adding features. Preserve unique Streamlit widget keys and permission checks.
 Mobile styles are centralized in `inject_classic_dashboard_css()`; chart
 containers should use responsive Plotly configuration.
 """
-
 import base64
 import hashlib
 import html
@@ -52,16 +48,11 @@ except ImportError:
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.elements.lib.policies import CachedWidgetWarning
-
-
 warnings.filterwarnings(
     "ignore",
     category=CachedWidgetWarning
 )
-
 from auth import auth_ui, is_privileged, is_authenticated, init_session, restore_session, logout
-
-
 # ============================================================
 # CENTRALIZED CLASSIFICATION CATEGORY PARSING
 # ============================================================
@@ -73,12 +64,9 @@ PROTECTED_CLASSIFICATION_LABELS = (
     "Arrests, Detentions & Judicial Harassment",
     "CSO Registration, Suspension & Dissolution",
 )
-
-
 def split_category_values(value, protected_labels=None):
     """Split a comma-separated classification cell without splitting commas
     that belong to known category labels.
-
     Returns a list of clean category labels. Missing/empty values return [].
     Matching of protected labels is case-insensitive and returns the canonical
     spelling defined in PROTECTED_CLASSIFICATION_LABELS.
@@ -90,11 +78,9 @@ def split_category_values(value, protected_labels=None):
             return []
     except (TypeError, ValueError):
         pass
-
     text_value = str(value).strip()
     if not text_value or text_value.lower() in {"nan", "none", "null"}:
         return []
-
     # Normalize the known actor abbreviation before tokenization.
     text_value = re.sub(
         r"\bVNSAs\b",
@@ -102,19 +88,16 @@ def split_category_values(value, protected_labels=None):
         text_value,
         flags=re.IGNORECASE,
     )
-
     labels = tuple(protected_labels or PROTECTED_CLASSIFICATION_LABELS)
     # Longest-first prevents a shorter label from interfering with a longer one.
     labels = sorted(labels, key=len, reverse=True)
     placeholders = {}
-
     for index, canonical_label in enumerate(labels):
         token = f"__EUSEE_PROTECTED_CATEGORY_{index}__"
         pattern = re.compile(re.escape(canonical_label), flags=re.IGNORECASE)
         if pattern.search(text_value):
             text_value = pattern.sub(lambda _match, t=token: t, text_value)
             placeholders[token] = canonical_label
-
     parts = []
     for raw_part in text_value.split(","):
         part = re.sub(r"\s+", " ", raw_part).strip()
@@ -125,20 +108,15 @@ def split_category_values(value, protected_labels=None):
                 part = part.replace(token, canonical_label)
         if part and part.lower() not in {"nan", "none", "null"}:
             parts.append(part)
-
     return parts
-
-
 def canonicalize_classification_value(value, column=None):
     """Canonicalize a multi-value classification cell while preserving labels."""
     parts = split_category_values(value)
     canonical_parts = []
-
     for part in parts:
         part = re.sub(r"\s+", " ", str(part)).strip()
         if not part:
             continue
-
         # Keep protected labels in their exact canonical display form.
         protected_match = next(
             (label for label in PROTECTED_CLASSIFICATION_LABELS
@@ -148,7 +126,6 @@ def canonicalize_classification_value(value, column=None):
         if protected_match:
             canonical_parts.append(protected_match)
             continue
-
         if column == "Actor of repression":
             part = re.sub(
                 r"\bVNSAs\b",
@@ -156,18 +133,13 @@ def canonicalize_classification_value(value, column=None):
                 part,
                 flags=re.IGNORECASE,
             )
-
         part = part.lower()
         part = part[:1].upper() + part[1:] if part else part
         canonical_parts.append(part)
-
     # The source schema stores multiple categories in one comma-separated cell.
     # Downstream splitting must therefore always use split_category_values().
     return ", ".join(canonical_parts)
-
-
 st.set_page_config(page_title="EUSEE Dashboard", layout="wide", initial_sidebar_state="collapsed")
-
 # ============================================================
 # EU SEE OFFICIAL TYPOGRAPHY
 # Primary font: Anek Devanagari
@@ -176,8 +148,6 @@ st.set_page_config(page_title="EUSEE Dashboard", layout="wide", initial_sidebar_
 EUSEE_FONT_FAMILY = '"Anek Devanagari", Arial, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'
 PLOTLY_FONT_FAMILY = "Anek Devanagari, Arial, sans-serif"
 CHART_FONT = PLOTLY_FONT_FAMILY
-
-
 def inject_eusee_official_typography() -> None:
     """Apply EU SEE typography while preserving Streamlit and BaseWeb icons."""
     st.markdown(
@@ -188,7 +158,6 @@ def inject_eusee_official_typography() -> None:
             href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wdth,wght@75..125,100..800&display=swap"
             rel="stylesheet"
         >
-
         <style>
         :root {
             --eusee-font:
@@ -199,7 +168,6 @@ def inject_eusee_official_typography() -> None:
                 "Noto Color Emoji",
                 sans-serif;
         }
-
         /* Page-level typography */
         html,
         body,
@@ -210,7 +178,6 @@ def inject_eusee_official_typography() -> None:
         .main .block-container {
             font-family: var(--eusee-font);
         }
-
         /* Streamlit text and controls */
         h1, h2, h3, h4, h5, h6,
         p,
@@ -244,7 +211,6 @@ def inject_eusee_official_typography() -> None:
         section[data-testid="stSidebar"] {
             font-family: var(--eusee-font) !important;
         }
-
         /* BaseWeb text-bearing controls */
         [data-baseweb="select"] input,
         [data-baseweb="select"] div:not([data-baseweb="icon"]),
@@ -255,14 +221,12 @@ def inject_eusee_official_typography() -> None:
         [data-baseweb="tab"] {
             font-family: var(--eusee-font) !important;
         }
-
         /* Plotly text */
         .js-plotly-plot text,
         .plotly text,
         .svg-container text {
             font-family: var(--eusee-font) !important;
         }
-
         /*
         Preserve Streamlit's Material Symbols ligatures. Without this
         override, names such as arrow_drop_down can appear as visible text.
@@ -292,7 +256,6 @@ def inject_eusee_official_typography() -> None:
             -webkit-font-feature-settings: "liga" !important;
             -webkit-font-smoothing: antialiased !important;
         }
-
         /* BaseWeb SVG/icon containers must not receive the dashboard text font. */
         [data-baseweb="icon"],
         [data-baseweb="icon"] * {
@@ -302,7 +265,6 @@ def inject_eusee_official_typography() -> None:
         """,
         unsafe_allow_html=True,
     )
-
 def configure_eusee_plotly_typography() -> None:
     """Register a default Plotly template using the EU SEE font stack."""
     template = go.layout.Template(
@@ -323,13 +285,10 @@ def configure_eusee_plotly_typography() -> None:
     )
     pio.templates["eusee_official"] = template
     pio.templates.default = "eusee_official"
-
-
 def apply_eusee_plotly_font(fig):
     """Apply EU SEE typography to a Plotly figure and return it."""
     if fig is None:
         return fig
-
     fig.update_layout(
         font=dict(family=PLOTLY_FONT_FAMILY),
         title_font=dict(family=PLOTLY_FONT_FAMILY),
@@ -344,32 +303,22 @@ def apply_eusee_plotly_font(fig):
         title_font=dict(family=PLOTLY_FONT_FAMILY),
         tickfont=dict(family=PLOTLY_FONT_FAMILY),
     )
-
     for annotation in fig.layout.annotations or []:
         annotation.font.family = PLOTLY_FONT_FAMILY
-
     return fig
-
-
 inject_eusee_official_typography()
 configure_eusee_plotly_typography()
-
-
 init_session()
-
 try:
     with st.spinner("Restoring secure session..."):
         restore_session()
 except Exception:
     # Log the failure without exposing authentication tokens or cookies.
     logging.exception("EU SEE session restoration failed")
-
     # Keep the dashboard available while authentication is unresolved.
     st.session_state["restored"] = True
     st.session_state["auth_view"] = False
     st.session_state["_eusee_restore_failed"] = True
-
-
 # ------------------------------------------------------------------
 # HEADER CLEAN-UP AND COLLAPSED-SIDEBAR SIGNPOST
 # ------------------------------------------------------------------
@@ -385,7 +334,6 @@ footer,
     display: none !important;
     visibility: hidden !important;
 }
-
 /* Keep the header and native sidebar arrows available. */
 header[data-testid="stHeader"] {
     visibility: visible !important;
@@ -394,7 +342,6 @@ header[data-testid="stHeader"] {
     pointer-events: auto !important;
     background: rgba(247,248,251,0.95) !important;
 }
-
 button[data-testid="collapsedControl"],
 [data-testid="stSidebarCollapsedControl"],
 [data-testid="stSidebarCollapsedControl"] button,
@@ -403,19 +350,16 @@ button[data-testid="collapsedControl"],
     visibility: visible !important;
     opacity: 1 !important;
 }
-
 /* Hide GitHub and source links that may still be injected elsewhere. */
 a[href*="github.com"],
 a[href*="source"] {
     display: none !important;
 }
-
 .block-container {
     padding-top: 1rem !important;
 }
 </style>
 """, unsafe_allow_html=True)
-
 # Add a separate label beside Streamlit's native arrows. The label appears only
 # when the sidebar is collapsed and is removed immediately when it opens.
 components.html(
@@ -426,10 +370,8 @@ components.html(
         const win = window.parent;
         const LABEL_ID = "eusee-collapsed-sidebar-label";
         const STYLE_ID = "eusee-collapsed-sidebar-label-style";
-
         function ensureStyle() {
             if (doc.getElementById(STYLE_ID)) return;
-
             const style = doc.createElement("style");
             style.id = STYLE_ID;
             style.textContent = `
@@ -461,12 +403,10 @@ components.html(
                     box-shadow: 0 5px 14px rgba(102,0,148,.14);
                     transform: translateY(-1px);
                 }
-
                 #${LABEL_ID}:focus-visible {
                     outline: 3px solid rgba(102,0,148,.18);
                     outline-offset: 2px;
                 }
-
                 @media (max-width: 700px) {
                     #${LABEL_ID} {
                         padding: 0 8px;
@@ -476,7 +416,6 @@ components.html(
             `;
             doc.head.appendChild(style);
         }
-
         function findToggle() {
             const selectors = [
                 '[data-testid="stSidebarCollapsedControl"] button',
@@ -487,7 +426,6 @@ components.html(
                 'button[aria-label*="sidebar" i]',
                 'button[title*="sidebar" i]'
             ];
-
             for (const selector of selectors) {
                 const nodes = Array.from(doc.querySelectorAll(selector));
                 const visible = nodes.find((node) => {
@@ -501,15 +439,12 @@ components.html(
             }
             return null;
         }
-
         function sidebarIsCollapsed() {
             const sidebar = doc.querySelector('section[data-testid="stSidebar"]');
             if (!sidebar) return true;
-
             const rect = sidebar.getBoundingClientRect();
             const css = win.getComputedStyle(sidebar);
             const ariaHidden = sidebar.getAttribute("aria-hidden") === "true";
-
             // Treat the sidebar as expanded only when its panel is actually
             // on-screen. During Streamlit's slide animation the panel can have
             // a temporarily negative left coordinate, so do not classify it
@@ -520,29 +455,24 @@ components.html(
                 rect.width >= 100 &&
                 rect.right > 80 &&
                 rect.left > -(rect.width * 0.25);
-
             return ariaHidden ||
                    css.display === "none" ||
                    css.visibility === "hidden" ||
                    !visiblyOnScreen;
         }
-
         function removeLabel() {
             const label = doc.getElementById(LABEL_ID);
             if (label) label.remove();
         }
-
         // Sidebar dropdowns are left to Streamlit/BaseWeb's native Popper logic.
         // This component only maintains the separate collapsed-sidebar label.
         function updateLabel() {
             ensureStyle();
-
             const toggle = findToggle();
             if (!toggle || !sidebarIsCollapsed()) {
                 removeLabel();
                 return;
             }
-
             let label = doc.getElementById(LABEL_ID);
             if (!label) {
                 label = doc.createElement("div");
@@ -552,14 +482,12 @@ components.html(
                 label.setAttribute("tabindex", "0");
                 label.setAttribute("aria-label", "Open Login and Global Filters sidebar");
                 label.setAttribute("title", "Open Login and Global Filters");
-
                 const openSidebar = function () {
                     const activeToggle = findToggle();
                     if (activeToggle && sidebarIsCollapsed()) {
                         activeToggle.click();
                     }
                 };
-
                 label.addEventListener("click", openSidebar);
                 label.addEventListener("keydown", function (event) {
                     if (event.key === "Enter" || event.key === " ") {
@@ -567,16 +495,13 @@ components.html(
                         openSidebar();
                     }
                 });
-
                 doc.body.appendChild(label);
             }
-
             const rect = toggle.getBoundingClientRect();
             const labelHeight = label.getBoundingClientRect().height || 30;
             label.style.left = `${Math.max(44, rect.right + 8)}px`;
             label.style.top = `${Math.max(5, rect.top + (rect.height - labelHeight) / 2)}px`;
         }
-
         // Schedule at most one label refresh per browser frame. Avoid observing
         // every attribute change in the entire dashboard or polling every 500 ms.
         let updateScheduled = false;
@@ -588,9 +513,7 @@ components.html(
                 updateLabel();
             });
         }
-
         updateLabel();
-
         // Streamlit sidebar state changes are reflected on the sidebar element.
         const sidebar = doc.querySelector('section[data-testid="stSidebar"]');
         if (sidebar) {
@@ -600,14 +523,12 @@ components.html(
                 attributeFilter: ["class", "style", "aria-expanded", "aria-hidden"]
             });
         }
-
         // Observe only the header for toggle replacement, not the full page DOM.
         const header = doc.querySelector('header[data-testid="stHeader"]');
         if (header) {
             const headerObserver = new MutationObserver(scheduleUpdate);
             headerObserver.observe(header, { childList: true, subtree: true });
         }
-
         // Observe DOM changes only to keep the collapsed-sidebar label current.
         // Dropdown portal creation is not intercepted or repositioned.
         const bodyObserver = new MutationObserver(scheduleUpdate);
@@ -617,10 +538,8 @@ components.html(
             attributes: true,
             attributeFilter: ["aria-expanded"]
         });
-
         const initialToggle = findToggle();
         if (initialToggle) initialToggle.addEventListener("click", scheduleUpdate);
-
         // Keep the floating label aligned with the native sidebar toggle.
         win.addEventListener("resize", scheduleUpdate, { passive: true });
         win.addEventListener("scroll", scheduleUpdate, { passive: true, capture: true });
@@ -630,8 +549,6 @@ components.html(
     height=0,
     width=0,
 )
-
-
 # Optional admin page integration. Firebase/Auth handles login;
 # authz.py resolves guest/viewer/privileged/admin roles.
 # ------------------------------------------------------------------
@@ -657,7 +574,6 @@ except Exception as authz_import_error:
         "For security, the dashboard has stopped instead of granting fallback access."
     )
     st.stop()
-
 # The admin interface is optional. Failure to import it must not replace or
 # weaken the valid authorization functions imported above.
 try:
@@ -676,25 +592,19 @@ except Exception as admin_import_error:
             "Admin interface modules are unavailable",
             exc_info=admin_page_import_error,
         )
-
         def render_admin_page(data=None):
             st.error(
                 "The admin page is unavailable. Confirm that admin.py or "
                 "admin_page.py is deployed and imports successfully."
             )
-
         def render_admin_sidebar_navigation():
             return "Dashboard"
-
 try:
     from streamlit_plotly_events import plotly_events
     HAS_PLOTLY_EVENTS = True
 except Exception:
     plotly_events = None
     HAS_PLOTLY_EVENTS = False
-
-
-
 # ---------------- PROFESSIONAL CLASSIC DASHBOARD UX STYLING ----------------
 def inject_classic_dashboard_css():
     """Central styling layer for a clean, classic analytical dashboard look."""
@@ -709,7 +619,6 @@ def inject_classic_dashboard_css():
         --eusee-border: #E6E8EF;
         --eusee-text: #232633;
         --eusee-muted: #667085;
-
         /* Keep Streamlit's theme tokens in light mode regardless of the
            visitor's operating-system or browser appearance preference. */
         color-scheme: light;
@@ -718,7 +627,6 @@ def inject_classic_dashboard_css():
         --text-color: #24132F;
         --primary-color: #7200A8;
     }
-
     /* Explicitly paint the full application canvas. Previously the app
        styled cards and sidebar but left the main Streamlit canvas to inherit
        the active Streamlit/browser theme. */
@@ -736,7 +644,6 @@ def inject_classic_dashboard_css():
         color: #24132F !important;
         color-scheme: light !important;
     }
-
     /* Keep standard Markdown headings and paragraphs readable on the
        enforced white canvas without overriding custom chart/card colours. */
     [data-testid="stMain"] [data-testid="stMarkdownContainer"],
@@ -748,7 +655,6 @@ def inject_classic_dashboard_css():
     [data-testid="stMain"] h4 {
         color: #24132F;
     }
-
     .main .block-container { padding-top: 0.25rem !important; padding-bottom: 1.4rem; max-width: 1500px; }
     header[data-testid="stHeader"] {
         height: 48px !important;
@@ -825,8 +731,6 @@ def inject_classic_dashboard_css():
     .executive-table-status strong { color:var(--eusee-purple); font-weight:900; }
     .executive-table-status-note { color:var(--eusee-muted); font-size:10.5px; }
     @media (max-width: 900px) { .executive-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .executive-table-header, .executive-table-status { flex-direction:column; align-items:flex-start; } }
-    
-
     /* ---------------- DEVICE-WIDE RESPONSIVE STABILIZATION ---------------- */
     html, body, [data-testid="stAppViewContainer"] { overflow-x: hidden !important; }
     .main .block-container { padding-top: 0.85rem !important; padding-bottom: 7rem !important; }
@@ -841,7 +745,6 @@ def inject_classic_dashboard_css():
     .animated-title { font-size: clamp(30px, 4vw, 48px) !important; }
     .animated-subtitle { font-size: clamp(12px, 1.2vw, 14px) !important; }
     .last-updated-badge { flex-wrap: wrap !important; }
-
     @media (max-width: 1100px) {
         .main .block-container { padding-left: 1rem !important; padding-right: 1rem !important; }
         section[data-testid="stSidebar"] { width: min(86vw, 360px) !important; }
@@ -857,7 +760,6 @@ def inject_classic_dashboard_css():
         .stButton > button { width: 100% !important; }
         div[data-testid="stDataFrame"] { max-height: 70vh !important; overflow: auto !important; }
     }
-
     /* Mobile-first dashboard consistency and overflow protection. */
     img, svg, canvas, video { max-width: 100% !important; height: auto; }
     [data-testid="stMetric"], [data-testid="stAlert"],
@@ -868,7 +770,6 @@ def inject_classic_dashboard_css():
     .modebar-container { max-width: 100% !important; }
     .modebar-group { flex-wrap: wrap !important; }
     table { max-width: 100%; }
-
     @media (max-width: 768px) {
         header[data-testid="stHeader"] { height: 44px !important; min-height: 44px !important; }
         .main .block-container {
@@ -913,7 +814,6 @@ def inject_classic_dashboard_css():
         }
         .data-preview-pill-row { justify-content: flex-start !important; }
     }
-
 /* REMOVE SPACE BELOW SUBTITLE */
 .animated-subtitle{
     margin-top: 0rem !important;
@@ -922,7 +822,6 @@ def inject_classic_dashboard_css():
     padding-bottom: 0rem !important;
     line-height: 1.25 !important;
 }
-
 /* REMOVE GAP BEFORE TABS */
 div[data-testid="stTabs"]{
     margin-top: 0.95rem !important;
@@ -930,7 +829,6 @@ div[data-testid="stTabs"]{
     margin-bottom: 0rem !important;
     padding-bottom: 0rem !important;
 }
-
 /* ---------------- CONSOLIDATED RESPONSIVE COMPONENT LAYER ---------------- */
 /* Prevent long labels, widgets, and embedded content from forcing page overflow. */
 .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"],
@@ -1000,7 +898,6 @@ div[data-testid="stTabs"]{
     white-space: normal !important;
     overflow-wrap: anywhere !important;
 }
-
 @media (max-width: 768px) {
     .main .block-container, [data-testid="stMainBlockContainer"] {
         padding-left: 0.65rem !important;
@@ -1047,7 +944,6 @@ div[data-testid="stTabs"]{
         overflow-wrap: anywhere !important;
     }
 }
-
 @media (max-width: 420px) {
     .main .block-container, [data-testid="stMainBlockContainer"] {
         padding-left: 0.45rem !important;
@@ -1065,9 +961,6 @@ div[data-testid="stTabs"]{
         overflow-wrap: anywhere !important;
     }
 }
-
-
-
 /* FINAL RESPONSIVE OVERRIDES — apply consistently to every dashboard component. */
 *, *::before, *::after { box-sizing: border-box !important; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -1107,7 +1000,6 @@ body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"],
 [data-testid="stMetric"] { min-width: 0 !important; }
 [data-testid="stMetricValue"] { font-size: clamp(1rem, 3.5vw, 2rem) !important; overflow-wrap: anywhere !important; }
 [data-testid="stMetricLabel"] { white-space: normal !important; overflow-wrap: anywhere !important; }
-
 @media (max-width: 1024px) {
     .main .block-container { padding-left: 1rem !important; padding-right: 1rem !important; }
     [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; }
@@ -1146,23 +1038,17 @@ body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"],
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
-
 </style>
     """, unsafe_allow_html=True)
-
-
 def render_classic_filter_header():
     st.sidebar.markdown("""
     <div class="classic-filter-header">        
         <div class="classic-filter-title">🌍 Global Filters</div>        
     </div>
     """, unsafe_allow_html=True)
-
-
 def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> pd.Series:
     """
     Search every table column with AND, OR, NOT and exact quoted phrases.
-
     Boolean precedence is NOT > AND > OR. Adjacent terms are treated as AND,
     so simple multi-word searches remain intuitive (e.g. Kenya protest).
     """
@@ -1170,11 +1056,9 @@ def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> p
         return pd.Series(dtype=bool)
     if table_df.empty:
         return pd.Series(False, index=table_df.index)
-
     query = str(search_text or "").strip()
     if not query:
         return pd.Series(True, index=table_df.index)
-
     searchable_cols = [
         col for col in table_df.columns
         if (
@@ -1187,15 +1071,12 @@ def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> p
     ]
     if not searchable_cols:
         return pd.Series(False, index=table_df.index)
-
     row_text = pd.Series("", index=table_df.index, dtype="object")
     for col in searchable_cols:
         row_text = row_text + " " + table_df[col].fillna("").astype(str).str.casefold()
-
     tokens = re.findall(r'"[^"]*"|\bAND\b|\bOR\b|\bNOT\b|[^\s"]+|"[^"]*', query, flags=re.IGNORECASE)
     if not tokens:
         return pd.Series(True, index=table_df.index)
-
     # Reject malformed quotes/operators rather than silently returning misleading results.
     if any(token.count('"') == 1 for token in tokens):
         raise ValueError('Close exact phrases with a quotation mark (").')
@@ -1207,14 +1088,11 @@ def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> p
             raise ValueError("Use AND, OR and NOT between valid search terms.")
         if token == "NOT" and (i == len(normalized)-1 or normalized[i+1] in {"AND", "OR", "NOT"}):
             raise ValueError("NOT must be followed by a search term.")
-
     def term_mask(token):
         term = token[1:-1] if token.startswith('"') and token.endswith('"') else token
         return row_text.str.contains(term.casefold(), regex=False, na=False)
-
     # Recursive-descent parser: unary NOT, then AND (including implicit AND), then OR.
     position = 0
-
     def parse_primary():
         nonlocal position
         if position >= len(normalized) or normalized[position] in {"AND", "OR", "NOT"}:
@@ -1222,14 +1100,12 @@ def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> p
         token = normalized[position]
         position += 1
         return term_mask(token)
-
     def parse_unary():
         nonlocal position
         if position < len(normalized) and normalized[position] == "NOT":
             position += 1
             return ~parse_unary()
         return parse_primary()
-
     def parse_and():
         nonlocal position
         result = parse_unary()
@@ -1241,7 +1117,6 @@ def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> p
                 # Adjacent terms are implicitly ANDed.
                 result &= parse_unary()
         return result
-
     def parse_or():
         nonlocal position
         result = parse_and()
@@ -1249,12 +1124,10 @@ def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> p
             position += 1
             result |= parse_and()
         return result
-
     result = parse_or()
     if position != len(normalized):
         raise ValueError("Unable to interpret the complete search expression.")
     return result
-
 def render_professional_data_preview(
     df,
     title="Search and export EU SEE alerts",
@@ -1262,20 +1135,15 @@ def render_professional_data_preview(
     remove_vertical_scroll=True,
 ):
     """Render a clean, searchable table with clickable report links."""
-
     if df is None:
         df = pd.DataFrame()
-
     DATA_PREVIEW_STANDARD_HEIGHT = 460
-
     # Use Streamlit's automatic table height when vertical scrolling is disabled.
     # Horizontal scrolling remains available when the table has many columns.
     dataframe_height = (
         "auto" if remove_vertical_scroll else DATA_PREVIEW_STANDARD_HEIGHT
     )
-
     display_df = df.copy()
-
     # ---------------------------------------------------------
     # FORMAT DATE COLUMNS
     # ---------------------------------------------------------
@@ -1285,7 +1153,6 @@ def render_professional_data_preview(
                 display_df[date_col],
                 errors="coerce",
             ).dt.strftime("%Y-%m-%d")
-
     # ---------------------------------------------------------
     # CREATE CLICKABLE REPORT LINK
     # ---------------------------------------------------------
@@ -1303,29 +1170,21 @@ def render_professional_data_preview(
         ),
         None,
     )
-
     if permalink_col is not None:
-
         def clean_permalink(value):
             """Return a usable absolute URL or an empty string."""
             if pd.isna(value):
                 return ""
-
             url = str(value).strip()
-
             if not url or url.lower() in {"nan", "none", "null"}:
                 return ""
-
             # Convert relative EUSEE paths to full URLs.
             if url.startswith("/"):
                 return f"https://eusee.hivos.org{url}"
-
             # Add HTTPS when a complete hostname is stored without a scheme.
             if not url.lower().startswith(("http://", "https://")):
                 url = f"https://{url}"
-
             return url
-
         display_df["Open alert"] = (
             display_df[permalink_col]
             .apply(clean_permalink)
@@ -1337,12 +1196,10 @@ def render_professional_data_preview(
             "The report link column was not created because no Permalink "
             "column was found in the supplied dataframe."
         )
-
     # ---------------------------------------------------------
     # IDENTIFY ALERT-IMPACT COLUMN
     # ---------------------------------------------------------
     impact_col = None
-
     for candidate in [
         "alert-impact",
         "Impact of alert",
@@ -1351,7 +1208,6 @@ def render_professional_data_preview(
         if candidate in display_df.columns:
             impact_col = candidate
             break
-
     with st.expander(
         f"📋 {title}",
         expanded=False,
@@ -1381,12 +1237,10 @@ def render_professional_data_preview(
                     0 6px 16px
                     rgba(16,24,40,.045);
             }
-
             .eusee-data-preview-note strong {
                 color: #23152F;
                 font-weight: 900;
             }
-
             div[data-testid="stDataFrame"] {
                 width: 100% !important;
                 max-width: 100% !important;
@@ -1401,25 +1255,21 @@ def render_professional_data_preview(
                 font-family:
                     var(--eusee-font) !important;
             }
-
             div[data-testid="stDataFrame"] > div {
                 width: 100% !important;
                 max-width: 100% !important;
                 overflow: hidden !important;
             }
-
             div[data-testid="stDataFrame"]
             div[role="grid"] {
                 width: 100% !important;
                 max-width: 100% !important;
                 overflow: auto !important;
             }
-
             div[data-testid="stDataFrame"]
             [data-testid="stTable"] {
                 overflow: visible !important;
             }
-
             div[data-testid="stDataFrame"]
             [role="columnheader"],
             div[data-testid="stDataFrame"]
@@ -1434,7 +1284,6 @@ def render_professional_data_preview(
                     1px solid #E7D4F1 !important;
                 line-height: 1.25 !important;
             }
-
             div[data-testid="stDataFrame"]
             [role="gridcell"],
             div[data-testid="stDataFrame"]
@@ -1446,13 +1295,11 @@ def render_professional_data_preview(
                 line-height: 1.35 !important;
                 font-weight: 500 !important;
             }
-
             div[data-testid="stDataFrame"]
             div[role="grid"]::-webkit-scrollbar {
                 width: 10px !important;
                 height: 10px !important;
             }
-
             div[data-testid="stDataFrame"]
             div[role="grid"]::-webkit-scrollbar-thumb {
                 background: #D6BBE5 !important;
@@ -1460,18 +1307,15 @@ def render_professional_data_preview(
                 border:
                     2px solid #FFFFFF !important;
             }
-
             div[data-testid="stDataFrame"]
             div[role="grid"]::-webkit-scrollbar-track {
                 background: #F8FAFC !important;
                 border-radius: 999px !important;
             }
             </style>
-
             """,
             unsafe_allow_html=True,
         )
-
         # -----------------------------------------------------
         # SEARCH
         # -----------------------------------------------------
@@ -1500,14 +1344,11 @@ def render_professional_data_preview(
                 """,
                 unsafe_allow_html=True,
             )
-
         table_df = display_df.copy()
         active_filter_rows = len(table_df)
-
         search_text_clean = " ".join(
             str(search_text or "").split()
         ).strip()
-
         search_error = None
         if search_text_clean:
             try:
@@ -1517,43 +1358,35 @@ def render_professional_data_preview(
             except ValueError as exc:
                 search_error = str(exc)
                 table_df = table_df.iloc[0:0].copy()
-
         table_view = table_df.copy()
         if search_error:
             st.warning(f"Search syntax: {search_error}")
         st.caption(f"Showing {len(table_view):,} of {active_filter_rows:,} alerts")
-
         # -----------------------------------------------------
         # ALERT-IMPACT STYLING
         # -----------------------------------------------------
         def style_alert_impact(value):
             value_clean = str(value).strip().lower()
-
             if value_clean == "negative":
                 return (
                     "background-color:#FEE4E2;"
                     "color:#B42318;"
                     "font-weight:800;"
                 )
-
             if value_clean == "positive":
                 return (
                     "background-color:#DCFAE6;"
                     "color:#067647;"
                     "font-weight:800;"
                 )
-
             if value_clean == "context to watch":
                 return (
                     "background-color:#FEF0C7;"
                     "color:#B54708;"
                     "font-weight:800;"
                 )
-
             return ""
-
         table_to_render = table_view
-
         if (
             impact_col
             and impact_col in table_view.columns
@@ -1570,7 +1403,6 @@ def render_professional_data_preview(
                         subset=[impact_col],
                     )
                 )
-
         # -----------------------------------------------------
         # COLUMN ORDER
         # -----------------------------------------------------
@@ -1584,19 +1416,15 @@ def render_professional_data_preview(
                 "report link",
             }
         }
-
         visible_columns = [
             col
             for col in table_view.columns
             if col != "Open alert" and col not in hidden_source_columns
         ]
-
         # Keep the clickable report link as the final visible column.
         if "Open alert" in table_view.columns:
             visible_columns.append("Open alert")
-
         column_config = {}
-
         if "Open alert" in table_view.columns:
             column_config["Open alert"] = (
                 st.column_config.LinkColumn(
@@ -1606,7 +1434,6 @@ def render_professional_data_preview(
                     width="medium",
                 )
             )
-
         # -----------------------------------------------------
         # DATAFRAME
         # -----------------------------------------------------
@@ -1619,12 +1446,10 @@ def render_professional_data_preview(
             column_order=visible_columns,
             column_config=column_config,
         )
-
         # -----------------------------------------------------
         # EXCEL DOWNLOAD
         # -----------------------------------------------------
         excel_buffer = BytesIO()
-
         with pd.ExcelWriter(
             excel_buffer,
             engine="openpyxl",
@@ -1634,15 +1459,12 @@ def render_professional_data_preview(
                 columns=["Open alert"],
                 errors="ignore",
             )
-
             export_df.to_excel(
                 writer,
                 index=False,
                 sheet_name="Filtered Data",
             )
-
         excel_buffer.seek(0)
-
         if has_permission("download_data"):
             st.download_button(
                 label=(
@@ -1662,7 +1484,6 @@ def render_professional_data_preview(
                 "Excel download is disabled "
                 "for your access level."
             )
-
         st.markdown(
             """
             <div class="data-preview-footnote">
@@ -1674,12 +1495,10 @@ def render_professional_data_preview(
             """,
             unsafe_allow_html=True,
         )
-
 inject_classic_dashboard_css()
 # ---------------- MONITORED COUNTRIES ACCESS HELPER ----------------
 def can_view_monitored_countries_value() -> bool:
     """Return True only when the active role can see the Monitored Countries numeric value.
-
     This must use the dedicated admin-controlled permission
     `view_monitored_countries_value`. The broader
     `view_coverage_monitored_countries` permission controls whether summary
@@ -1689,8 +1508,6 @@ def can_view_monitored_countries_value() -> bool:
         return bool(has_permission("view_monitored_countries_value"))
     except Exception:
         return False
-
-
 def monitored_countries_display_value(value) -> str:
     """Format monitored-country values only for permitted users."""
     if not can_view_monitored_countries_value():
@@ -1699,29 +1516,21 @@ def monitored_countries_display_value(value) -> str:
         return f"{int(value):,}"
     except Exception:
         return "0"
-
-
 ## ---------------- BASE DIRECTORIES ----------------
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
-
 # ---------------- EXPORT DIRECTORY ----------------
 # Use /exports if it exists (Docker volume mapping)
 EXPORT_DIR = Path("/exports") if Path("/exports").exists() else BASE_DIR / "exports"
-
 # Ensure folders exist
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 EXPORT_DIR.mkdir(parents=True, exist_ok=True)
-
 EXEC_BRIEF_PATH = BASE_DIR / "docs" / "EU_SEE_Dashboard_Quick_Start_Executive.pdf"
 USER_MANUAL_PATH = BASE_DIR / "docs" / "EU_SEE_Dashboard_User_Manual.pdf"
-
-
 # ---------------- USER MANUAL PDF HELPERS ----------------
 @st.cache_data(show_spinner=False, ttl=3600)
 def _read_pdf_bytes_cached(pdf_path_str: str):
     """Read manual/brief PDF bytes once per deployment session.
-
     This prevents the User Manual tab from re-reading large PDF files on every
     Streamlit rerun. It also returns a clear error string instead of crashing
     the tab when the PDF is missing in deployment.
@@ -1735,14 +1544,12 @@ def _read_pdf_bytes_cached(pdf_path_str: str):
         return pdf_path.read_bytes(), ""
     except Exception as exc:
         return None, f"Could not read {pdf_path.name}: {exc}"
-
 def _safe_pdf_download_button(title: str, pdf_path: Path, key_prefix: str):
     """Render a PDF download button safely without blocking the tab."""
     pdf_bytes, pdf_error = _read_pdf_bytes_cached(str(pdf_path))
     if pdf_error:
         st.warning(pdf_error)
         return
-
     st.download_button(
         label=f"⬇ Download {title}",
         data=pdf_bytes,
@@ -1751,8 +1558,6 @@ def _safe_pdf_download_button(title: str, pdf_path: Path, key_prefix: str):
         use_container_width=True,
         key=f"{key_prefix}_{pdf_path.stem}",
     )
-
-
 # ---------------- SIDEBAR-ONLY AUTH ROUTING ----------------
 # Authentication routing is enabled only from the sidebar User Privilege Center.
 # Restricted chart/map/tab cards remain passive locked-state messages and do not
@@ -1760,7 +1565,6 @@ def _safe_pdf_download_button(title: str, pdf_path: Path, key_prefix: str):
 st.session_state.setdefault("auth_view", False)
 st.session_state.setdefault("auth_mode", "Login")
 st.session_state.setdefault("auth_reset_open", False)
-
 # --------------------------------------------------------------
 # NON-BLOCKING AUTHENTICATION RESTORATION
 # --------------------------------------------------------------
@@ -1780,14 +1584,11 @@ st.session_state.setdefault("auth_reset_open", False)
 # Explicit login requests are protected by auth.py: when auth_view=True,
 # restore_session() will not consume or override the explicit request.
 authenticated_now = is_authenticated()
-
 # Explicit login request: render the authentication page and stop dashboard
 # execution. This is the only route that displays Login/Register.
 if st.session_state.get("auth_view", False) and not authenticated_now:
     auth_ui()
     st.stop()
-
-
 # ---------------- SHARED CONTINENT-TO-REGION HELPER ----------------
 def continent_to_region(continent):
     """Map country metadata continents to the dashboard's regional groupings."""
@@ -1806,29 +1607,23 @@ def continent_to_region(continent):
         return "Americas and the Caribbean"
     else:
         return "Unknown"
-
-
 # ---------------- LOAD DATA ----------------
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_data():
     parquet_file = EXPORT_DIR / "output_final.parquet"
     meta_file = EXPORT_DIR / "countries_metadata.json"
-
     # --- Step 1: Load Parquet file safely ---
     if not parquet_file.exists():
         st.error(f"Parquet file not found: {parquet_file}")
         return pd.DataFrame()
-
     try:
         df = pd.read_parquet(parquet_file)
     except Exception as e:
         st.error(f"Failed to read Parquet file: {e}")
         return pd.DataFrame()
-
     if df.empty:
         st.warning("Loaded Parquet file is empty.")
         return df
-
     # --- Step 2: Ensure required columns exist ---
     for col in [
         "alert-country",
@@ -1842,10 +1637,8 @@ def load_data():
         if col not in df.columns:
             st.warning(f"Column '{col}' not found in dataset.")
             df[col] = ""
-
     # --- Step 3: Load country metadata BEFORE ISO mapping ---
     country_meta = {}
-
     if meta_file.exists():
         try:
             with open(meta_file, encoding="utf-8") as f:
@@ -1855,14 +1648,12 @@ def load_data():
             country_meta = {}
     else:
         st.warning(f"Countries metadata JSON not found: {meta_file}")
-
     # --- Step 4: Basic country and alert cleaning ---
     df["alert-country"] = (
         df["alert-country"]
         .astype(str)
         .str.strip()
     )
-
     df = df[
         df["alert-country"].notna()
         & ~df["alert-country"].str.lower().isin([
@@ -1874,17 +1665,14 @@ def load_data():
             "n/a",
         ])
     ].copy()
-
     df = df[
         df["alert-country"].str.lower() != "jose"
     ].copy()
-
     df["alert-impact"] = (
         df["alert-impact"]
         .astype(str)
         .str.strip()
     )
-
     df = df[
         df["alert-impact"].notna()
         & ~df["alert-impact"].str.lower().isin([
@@ -1896,7 +1684,6 @@ def load_data():
             "na",
         ])
     ].copy()
-
     # Normalize country names before ISO mapping.
     COUNTRY_FIXES = {
         "Guinea-Bissau": "Guinea Bissau",
@@ -1920,21 +1707,18 @@ def load_data():
         "Hong Kong SAR": "Hong Kong",
         "Lebanon NAR": "Lebanon",
     }
-
     df["alert-country"] = (
         df["alert-country"]
         .astype(str)
         .str.strip()
         .replace(COUNTRY_FIXES)
     )
-
     # --- Step 5: Clean alert type and remove event rows ---
     df["alert-type"] = (
         df["alert-type"]
         .astype(str)
         .str.strip()
     )
-
     df = df[
         df["alert-type"].notna()
         & ~df["alert-type"].str.lower().isin([
@@ -1946,12 +1730,10 @@ def load_data():
             "na",
         ])
     ].copy()
-
     # Remove Event records.
     df = df[
         df["alert-type"].str.lower() != "event"
     ].copy()
-
     # --- Step 6: Map ISO codes and continent ---
     df["iso_alpha3"] = df["alert-country"].apply(
         lambda x: country_meta.get(
@@ -1962,7 +1744,6 @@ def load_data():
             None,
         )
     )
-
     df["continent"] = df["alert-country"].apply(
         lambda x: country_meta.get(
             x,
@@ -1972,12 +1753,10 @@ def load_data():
             "Unknown",
         )
     )
-
     # --- Step 7: Map continent to dashboard region ---
     df["region"] = df["continent"].apply(
         continent_to_region
     )
-
     # --- Step 8: Warn about missing ISO codes ---
     missing_countries = (
         df.loc[
@@ -1995,40 +1774,34 @@ def load_data():
         ]
         .unique()
     )
-
     if len(missing_countries) > 0:
         st.warning(
             "Countries missing ISO codes after metadata "
             "normalization: "
             + ", ".join(sorted(missing_countries))
         )
-
     # --- Step 9: Process dates ---
     if "creation_date" in df.columns:
         df["creation_date"] = pd.to_datetime(
             df["creation_date"],
             errors="coerce",
         )
-
         df["year"] = df["creation_date"].dt.year
         df["month_name"] = (
             df["creation_date"]
             .dt.strftime("%B")
         )
-
         latest_dataset_date = (
             df["creation_date"]
             .dropna()
             .max()
         )
-
         if pd.notna(latest_dataset_date):
             latest_dataset_date_display = (
                 latest_dataset_date.strftime(
                     "%d %B %Y"
                 )
             )
-
             latest_dataset_date_iso = (
                 latest_dataset_date.strftime(
                     "%Y-%m-%d"
@@ -2037,47 +1810,37 @@ def load_data():
         else:
             latest_dataset_date_display = "Not available"
             latest_dataset_date_iso = ""
-
         st.session_state[
             "latest_dataset_date"
         ] = latest_dataset_date_display
-
         st.session_state[
             "latest_dataset_date_iso"
         ] = latest_dataset_date_iso
-
         st.session_state[
             "latest_dataset_date_source"
         ] = "Based on latest loaded dataset"
-
         df.attrs[
             "latest_dataset_date"
         ] = latest_dataset_date_display
-
         df.attrs[
             "latest_dataset_date_iso"
         ] = latest_dataset_date_iso
-
     else:
         st.session_state[
             "latest_dataset_date"
         ] = "Not available"
-
         st.session_state[
             "latest_dataset_date_iso"
         ] = ""
-
         st.session_state[
             "latest_dataset_date_source"
         ] = (
             "creation_date column not found "
             "in the loaded dataset"
         )
-
         st.warning(
             "No 'creation_date' column found in dataset."
         )
-
     # --- Step 10: Update alert-impact based on alert-type ---
     if (
         "alert-type" in df.columns
@@ -2090,12 +1853,10 @@ def load_data():
             .str.lower()
             .eq("context to watch")
         )
-
         df.loc[
             context_mask,
             "alert-impact",
         ] = "Context to watch"
-
     # --- Step 11: Clean duplicated Event Summary headings ---
     if "summary" in df.columns:
         df["summary"] = (
@@ -2110,7 +1871,6 @@ def load_data():
             )
             .str.strip()
         )
-
     if "Permalink" in df.columns:
         df["Permalink"] = (
             df["Permalink"]
@@ -2121,7 +1881,6 @@ def load_data():
                 regex=False,
             )
         )
-
     # ================================================================
     # FINAL CANONICAL CLASSIFICATION LABEL STANDARDIZATION
     # ================================================================
@@ -2144,33 +1903,26 @@ def load_data():
     #
     # Its internal commas are protected so it remains ONE category.
     # ================================================================
-
     classification_columns = [
         "Actor of repression",
         "Subject of repression",
         "Mechanism of repression",
         "Type of event",
     ]
-
     for column in classification_columns:
         if column in df.columns:
             df[column] = df[column].apply(
                 lambda value, c=column: canonicalize_classification_value(value, c)
             )
-
-
     return df
-
 # --- Load data safely ---
 # IMPORTANT: keep this dataframe BEFORE any sidebar/global UI filters are applied.
 # The AI Assistant reads this same cleaned dashboard dataset.
 _data_loaded = load_data()
-
 if isinstance(_data_loaded, pd.DataFrame):
     data = apply_data_scope(_data_loaded)
 else:
     data = pd.DataFrame()
-
 # ================================================================
 # AUTHORITATIVE LATEST DATASET UPDATE
 # ================================================================
@@ -2181,7 +1933,6 @@ else:
 # ================================================================
 latest_dataset_date_display = "Not available"
 latest_dataset_date_iso = ""
-
 if (
     isinstance(_data_loaded, pd.DataFrame)
     and not _data_loaded.empty
@@ -2191,26 +1942,22 @@ if (
         _data_loaded["creation_date"],
         errors="coerce",
     )
-
     _latest_dataset_date = (
         _creation_dates
         .dropna()
         .max()
     )
-
     if pd.notna(_latest_dataset_date):
         latest_dataset_date_display = (
             _latest_dataset_date.strftime(
                 "%d %B %Y"
             )
         )
-
         latest_dataset_date_iso = (
             _latest_dataset_date.strftime(
                 "%Y-%m-%d"
             )
         )
-
 # Session state is now refreshed outside the cached function.
 st.session_state["latest_dataset_date"] = (
     latest_dataset_date_display
@@ -2223,7 +1970,6 @@ st.session_state["latest_dataset_date_source"] = (
     if latest_dataset_date_iso
     else "No valid creation_date values found"
 )
-
 # Store the EXACT dataframe used by the dashboard as the single authoritative
 # dataset for both the dashboard and AI Assistant.
 #
@@ -2238,7 +1984,6 @@ if isinstance(data, pd.DataFrame):
 else:
     st.session_state["eusee_authoritative_dataset"] = pd.DataFrame()
     st.session_state["eusee_full_dataset_df"] = pd.DataFrame()
-
 # Dataset integrity metadata. This is deliberately derived from the same
 # authoritative dataframe and is used to make accidental dataset divergence
 # visible instead of silently falling back to another dataframe.
@@ -2248,7 +1993,6 @@ st.session_state["eusee_dataset_signature"] = {
     "columns": int(len(_authoritative_dataset.columns)),
     "column_names": list(_authoritative_dataset.columns),
 }
-
 #### --------prepare enabling principles to be ordered-------------------------------------------
 ENABLING_PRINCIPLE_ORDER = [          
     "6. Access to a secure digital environment",
@@ -2258,7 +2002,6 @@ ENABLING_PRINCIPLE_ORDER = [
     "2. Supportive legal and regulatory framework",
     "1. Respect and protection of fundamental freedoms"
 ]
-
 ENABLING_PRINCIPLE_LABEL_MAP = {
     "Respect and protection of fundamental freedoms":"1. Respect and protection of fundamental freedoms",
     "Supportive legal and regulatory framework":"2. Supportive legal and regulatory framework",
@@ -2267,19 +2010,15 @@ ENABLING_PRINCIPLE_LABEL_MAP = {
     "Civic Culture and Public Discourses on Civil Society":"5. Supportive public culture and discourses on civil society",
     "Digital Environment Integrity and Security":"6. Access to a secure digital environment"
 }
-
-
 # ---------------- MULTISELECT WITH SELECT ALL ----------------
 def safe_multiselect(label, options, session_key, sidebar=True, container=None):
     """
     Professional multiselect helper with Select all behavior.
-
     Fixes dependent-filter behavior by pruning stale selections whenever the
     available option list changes. This is important for the Overview Data
     Preview table because Country depends on Region, and Month depends on Year.
     """
     target = container if container is not None else (st.sidebar if sidebar else st)
-
     # Clean options, remove blanks, and de-duplicate by string representation.
     clean_options = []
     seen = set()
@@ -2295,24 +2034,19 @@ def safe_multiselect(label, options, session_key, sidebar=True, container=None):
         if sig not in seen:
             clean_options.append(val)
             seen.add(sig)
-
     options = sorted(clean_options, key=lambda v: str(v).lower())
     options_with_all = ["Select all"] + options
     widget_key = f"{session_key}_widget"
     options_signature_key = f"{session_key}_options_signature"
     options_signature = "||".join(map(str, options))
     valid_values = set(map(str, options))
-
     # Prune stale internal selections when upstream filters change the options.
     current_internal = st.session_state.get(session_key, options.copy())
     current_internal = [x for x in current_internal if str(x) in valid_values]
-
     # Empty means all currently available values are active.
     if not current_internal:
         current_internal = options.copy()
-
     st.session_state[session_key] = current_internal
-
     # Keep widget state synchronized with the current option universe. Without
     # this, a country/month chosen under a previous Region/Year can remain in
     # session_state and make the Overview table appear incorrectly filtered.
@@ -2325,30 +2059,24 @@ def safe_multiselect(label, options, session_key, sidebar=True, container=None):
         st.session_state[options_signature_key] = options_signature
     else:
         st.session_state[widget_key] = [x for x in st.session_state.get(widget_key, []) if x == "Select all" or str(x) in valid_values]
-
     selected = target.multiselect(
         label,
         options_with_all,
         key=widget_key,
         placeholder="",
-       
     )
-
     if "Select all" in selected or len(selected) == 0:
         st.session_state[session_key] = options.copy()
         return options
-
     cleaned = [x for x in selected if x != "Select all" and str(x) in valid_values]
     if not cleaned:
         cleaned = options.copy()
     st.session_state[session_key] = cleaned
     return cleaned
-
 def inject_professional_sidebar_filter_css():
     """Additional styling for the upgraded grouped sidebar filter experience."""
     st.markdown("""
     <style>
-
     .sidebar-profile-card {
         background: #FFFFFF;
         border: 1px solid #E6E8EF;
@@ -2357,8 +2085,6 @@ def inject_professional_sidebar_filter_css():
         box-shadow: 0 6px 16px rgba(16,24,40,.045);
         font-family: "Anek Devanagari", Arial, sans-serif;
     }
-
-
     .sidebar-access-shell {
         margin: 12px 0 10px 0;
         padding: 12px 12px 11px 12px;
@@ -2370,7 +2096,6 @@ def inject_professional_sidebar_filter_css():
         position: relative;
         overflow: hidden;
     }
-
     .sidebar-access-shell::before {
         content: "";
         position: absolute;
@@ -2380,14 +2105,12 @@ def inject_professional_sidebar_filter_css():
         height: 4px;
         background: linear-gradient(90deg, #660094 0%, #008CAA 58%, #FFDB58 100%);
     }
-
     .sidebar-access-top {
         display: flex;
         align-items: center;
         gap: 10px;
         margin-top: 3px;
     }
-
     .sidebar-access-icon {
         width: 36px;
         height: 36px;
@@ -2402,12 +2125,10 @@ def inject_professional_sidebar_filter_css():
         font-size: 16px;
         font-weight: 900;
     }
-
     .sidebar-access-copy {
         min-width: 0;
         flex: 1;
     }
-
     .sidebar-access-eyebrow {
         font-size: 9px;
         font-weight: 950;
@@ -2416,7 +2137,6 @@ def inject_professional_sidebar_filter_css():
         color: #660094;
         line-height: 1.1;
     }
-
     .sidebar-access-title {
         margin-top: 3px;
         color: #23152F;
@@ -2427,7 +2147,6 @@ def inject_professional_sidebar_filter_css():
         overflow: hidden;
         text-overflow: ellipsis;
     }
-
     .sidebar-access-note {
         margin-top: 4px;
         color: #667085;
@@ -2435,14 +2154,12 @@ def inject_professional_sidebar_filter_css():
         font-weight: 700;
         line-height: 1.35;
     }
-
     .sidebar-access-pill-row {
         display: flex;
         gap: 6px;
         flex-wrap: wrap;
         margin-top: 10px;
     }
-
     .sidebar-access-pill {
         display: inline-flex;
         align-items: center;
@@ -2456,13 +2173,11 @@ def inject_professional_sidebar_filter_css():
         font-weight: 950;
         line-height: 1;
     }
-
     .sidebar-access-pill.secondary {
         background: #F4EAF8;
         color: #660094;
         border-color: #E7D4F1;
     }
-
     .sidebar-access-help {
         margin-top: 9px;
         padding: 8px 9px;
@@ -2474,11 +2189,9 @@ def inject_professional_sidebar_filter_css():
         line-height: 1.35;
         font-weight: 650;
     }
-
     .sidebar-access-center {
         margin-bottom: 8px;
     }
-
     .sidebar-profile-card-merged {
         margin-top: 10px;
         padding: 8px 9px;
@@ -2486,13 +2199,11 @@ def inject_professional_sidebar_filter_css():
         border-color: #EEF0F4;
         box-shadow: none;
     }
-
     section[data-testid="stSidebar"] div[data-testid="column"] .stButton > button {
         height: 34px !important;
         font-size: 11px !important;
         border-radius: 10px !important;
     }
-
     .sidebar-profile-row {
         display: flex;
         justify-content: space-between;
@@ -2503,11 +2214,9 @@ def inject_professional_sidebar_filter_css():
         font-size: 10.5px;
         color: #667085;
     }
-
     .sidebar-profile-row:last-child {
         border-bottom: 0;
     }
-
     .sidebar-profile-row strong {
         color: #2D0055;
         font-size: 10.5px;
@@ -2518,7 +2227,6 @@ def inject_professional_sidebar_filter_css():
         text-overflow: ellipsis;
         white-space: nowrap;
     }
-
     /* ---------------- GLOBAL SELECT / MULTISELECT COLOR SYSTEM ---------------- */
     [data-baseweb="select"] > div {
         background: #FFFFFF !important;
@@ -2528,17 +2236,14 @@ def inject_professional_sidebar_filter_css():
         box-shadow: 0 1px 2px rgba(16,24,40,.05) !important;
         transition: all .16s ease !important;
     }
-
     [data-baseweb="select"] > div:hover {
         border-color: #B692C8 !important;
         box-shadow: 0 0 0 3px rgba(102,0,148,.075) !important;
     }
-
     [data-baseweb="select"] > div:focus-within {
         border-color: #660094 !important;
         box-shadow: 0 0 0 3px rgba(102,0,148,.14) !important;
     }
-
     [data-baseweb="tag"] {
         background: #F4EAF8 !important;
         color: #660094 !important;
@@ -2547,19 +2252,15 @@ def inject_professional_sidebar_filter_css():
         font-size: 10px !important;
         font-weight: 850 !important;
     }
-
     [data-baseweb="tag"] svg {
         color: #660094 !important;
     }
-
     /* ---------------- SELECT / MULTISELECT DROPDOWN MENU ---------------- */
     /*
        Streamlit/BaseWeb renders dropdown menus in a portal outside the sidebar.
        Avoid broad listbox rules that let the menu expand across the page.
        The :has() selector limits this styling to select/multiselect dropdown popovers only.
     */
-    
-
     .stMultiSelect label, .stSelectbox label {
         font-size: 10.8px !important;
         font-weight: 900 !important;
@@ -2567,7 +2268,6 @@ def inject_professional_sidebar_filter_css():
         letter-spacing: .01em !important;
         margin-bottom: 4px !important;
     }
-
     .negative-filter-shell {
         background: linear-gradient(135deg, #FFFFFF 0%, #FFFCFB 100%);
         border: 1px solid rgba(180,35,24,.12);
@@ -2577,7 +2277,6 @@ def inject_professional_sidebar_filter_css():
         box-shadow: 0 8px 22px rgba(16,24,40,.055);
         font-family: "Anek Devanagari", Arial, sans-serif;
     }
-
     .negative-filter-eyebrow {
         font-size: 9.5px;
         font-weight: 900;
@@ -2586,28 +2285,24 @@ def inject_professional_sidebar_filter_css():
         text-transform: uppercase;
         margin-bottom: 4px;
     }
-
     .negative-filter-title {
         font-size: 14px;
         font-weight: 950;
         color: #23152F;
         line-height: 1.15;
     }
-
     .negative-filter-note {
         font-size: 10.7px;
         color: #667085;
         line-height: 1.35;
         margin-top: 5px;
     }
-
     .negative-filter-chip-row {
         display: flex;
         gap: 7px;
         flex-wrap: wrap;
         margin-top: 9px;
     }
-
     .negative-filter-chip {
         border-radius: 999px;
         padding: 5px 9px;
@@ -2622,13 +2317,11 @@ def inject_professional_sidebar_filter_css():
             radial-gradient(circle at 15% 0%, rgba(102,0,148,.055), transparent 30%),
             linear-gradient(180deg, #FFFFFF 0%, #F7F8FB 100%) !important;
     }
-
     section[data-testid="stSidebar"] .block-container,
     section[data-testid="stSidebar"] > div {
         padding-left: 0.85rem !important;
         padding-right: 0.85rem !important;
     }
-
     .sidebar-filter-section {
         font-family: "Anek Devanagari", Arial, sans-serif;
         font-size: 10.5px;
@@ -2636,7 +2329,6 @@ def inject_professional_sidebar_filter_css():
         line-height: 1.35;
         margin: -2px 0 9px 0;
     }
-
     .sidebar-filter-footer {
         background: #FFFFFF;
         border: 1px solid #E6E8EF;
@@ -2646,20 +2338,17 @@ def inject_professional_sidebar_filter_css():
         box-shadow: 0 6px 16px rgba(16,24,40,.045);
         font-family: "Anek Devanagari", Arial, sans-serif;
     }
-
     .sidebar-filter-footer-title {
         font-size: 11px;
         font-weight: 900;
         color: #23152F;
         margin-bottom: 3px;
     }
-
     .sidebar-filter-footer-note {
         font-size: 10px;
         color: #667085;
         line-height: 1.35;
     }
-
     .sidebar-latest-update {
         display: flex;
         align-items: center;
@@ -2673,14 +2362,12 @@ def inject_professional_sidebar_filter_css():
         box-shadow: 0 5px 14px rgba(16,24,40,.045);
         font-family: "Anek Devanagari", Arial, sans-serif;
     }
-
     .sidebar-latest-update-left {
         display: flex;
         align-items: center;
         gap: 8px;
         min-width: 0;
     }
-
     .sidebar-latest-update-icon {
         width: 27px;
         height: 27px;
@@ -2694,7 +2381,6 @@ def inject_professional_sidebar_filter_css():
         font-size: 15px;
         font-weight: 900;
     }
-
     .sidebar-latest-update-label {
         font-size: 9.5px;
         line-height: 1.15;
@@ -2703,7 +2389,6 @@ def inject_professional_sidebar_filter_css():
         text-transform: uppercase;
         letter-spacing: .045em;
     }
-
     .sidebar-latest-update-date {
         margin-top: 2px;
         color: #23152F;
@@ -2712,7 +2397,6 @@ def inject_professional_sidebar_filter_css():
         font-weight: 900;
         white-space: nowrap;
     }
-
     .sidebar-latest-update-badge {
         flex: 0 0 auto;
         padding: 3px 7px;
@@ -2725,7 +2409,6 @@ def inject_professional_sidebar_filter_css():
         font-weight: 900;
         letter-spacing: .06em;
     }
-
     div[data-testid="stExpander"] {
         margin-bottom: 10px !important;
         border-radius: 16px !important;
@@ -2734,7 +2417,6 @@ def inject_professional_sidebar_filter_css():
         box-shadow: 0 8px 22px rgba(16,24,40,.055) !important;
         overflow: hidden !important;
     }
-
     div[data-testid="stExpander"] summary {
         min-height: 42px !important;
         padding: 10px 13px !important;
@@ -2746,11 +2428,9 @@ def inject_professional_sidebar_filter_css():
         font-weight: 900 !important;
         letter-spacing: -0.01em !important;
     }
-
     div[data-testid="stExpander"] summary:hover {
         background: linear-gradient(90deg, #FFFFFF 0%, #F4EAF8 100%) !important;
     }
-
     section[data-testid="stSidebar"] [data-baseweb="select"] > div {
         min-height: 38px !important;
         border-radius: 12px !important;
@@ -2758,12 +2438,10 @@ def inject_professional_sidebar_filter_css():
         background: #FFFFFF !important;
         box-shadow: 0 1px 2px rgba(16,24,40,.045) !important;
     }
-
     section[data-testid="stSidebar"] [data-baseweb="select"] > div:hover {
         border-color: #B692C8 !important;
         box-shadow: 0 0 0 3px rgba(102,0,148,.07) !important;
     }
-
     section[data-testid="stSidebar"] [data-baseweb="tag"] {
         background: #F4EAF8 !important;
         color: #660094 !important;
@@ -2772,7 +2450,6 @@ def inject_professional_sidebar_filter_css():
         font-size: 10px !important;
         font-weight: 800 !important;
     }
-
     section[data-testid="stSidebar"] label {
         font-size: 10.8px !important;
         font-weight: 900 !important;
@@ -2780,14 +2457,12 @@ def inject_professional_sidebar_filter_css():
         letter-spacing: .01em !important;
         margin-bottom: 4px !important;
     }
-
     section[data-testid="stSidebar"] .stButton > button {
         border-radius: 12px !important;
         height: 38px !important;
         font-size: 11.5px !important;
         font-weight: 900 !important;
     }
-
     section[data-testid="stSidebar"] button[disabled] {
         opacity: 1 !important;
         color: #008CAA !important;
@@ -2796,33 +2471,26 @@ def inject_professional_sidebar_filter_css():
     }
     </style>
     """, unsafe_allow_html=True)
-
 # ---------------- GLOBAL FILTERS: PROFESSIONAL COLLAPSIBLE SIDEBAR ----------------
 st.sidebar.image("assets/eu-see-logo.png", width=230)
-
 # ---------------- SIDEBAR PRIVILEGE ACCESS CENTER ----------------
 def render_sidebar_access_settings_profile():
     """Render the User Privilege Center with button-style workspace tabs."""
-
     signed_in = is_authenticated()
     is_admin_user = bool(signed_in and admin_is_admin())
-
     display_name = (
         st.session_state.get("name", "User")
         if signed_in
         else "Guest access"
     )
-
     # Initialise the current workspace.
     st.session_state.setdefault(
         "eusee_sidebar_workspace",
         "Dashboard",
     )
-
     # Non-admin users must always remain in the dashboard workspace.
     if not is_admin_user:
         st.session_state["eusee_sidebar_workspace"] = "Dashboard"
-
     # Styling limited to the sidebar privilege centre.
     st.sidebar.markdown(
         """
@@ -2830,23 +2498,19 @@ def render_sidebar_access_settings_profile():
         /* =========================================================
            EU SEE USER PRIVILEGE CENTER
         ========================================================= */
-
         section[data-testid="stSidebar"]
         div[data-testid="stVerticalBlock"]:has(.eusee-privilege-marker) {
             gap: 0.35rem;
         }
-
         .eusee-privilege-marker {
             display: none;
         }
-
         section[data-testid="stSidebar"] h3 {
             font-size: 12px !important;
             font-weight: 900 !important;
             color: #23152F !important;
             margin: 0 0 0.15rem 0 !important;
         }
-
         section[data-testid="stSidebar"] p {
             font-size: 10px !important;
             font-weight: 700 !important;
@@ -2854,7 +2518,6 @@ def render_sidebar_access_settings_profile():
             line-height: 1.4 !important;
             margin-bottom: 0 !important;
         }
-
         section[data-testid="stSidebar"]
         [data-testid="stCaptionContainer"] {
             font-size: 10px !important;
@@ -2863,17 +2526,14 @@ def render_sidebar_access_settings_profile():
             color: #667085 !important;
             margin-bottom: 0.15rem !important;
         }
-
         /* Remove excessive spacing between workspace columns. */
         section[data-testid="stSidebar"]
         div[data-testid="stHorizontalBlock"]:has(.eusee-workspace-marker) {
             gap: 0.35rem !important;
         }
-
         .eusee-workspace-marker {
             display: none;
         }
-
         /* Workspace tab/button styling. */
         section[data-testid="stSidebar"]
         div[data-testid="stHorizontalBlock"]:has(.eusee-workspace-marker)
@@ -2892,7 +2552,6 @@ def render_sidebar_access_settings_profile():
                 color 0.18s ease,
                 transform 0.18s ease !important;
         }
-
         /* Inactive workspace button. */
         section[data-testid="stSidebar"]
         div[data-testid="stHorizontalBlock"]:has(.eusee-workspace-marker)
@@ -2901,7 +2560,6 @@ def render_sidebar_access_settings_profile():
             border: 1px solid #D9DCE3 !important;
             color: #667085 !important;
         }
-
         section[data-testid="stSidebar"]
         div[data-testid="stHorizontalBlock"]:has(.eusee-workspace-marker)
         div[data-testid="stButton"] button[kind="secondary"]:hover {
@@ -2910,7 +2568,6 @@ def render_sidebar_access_settings_profile():
             color: #5E2A70 !important;
             transform: translateY(-1px);
         }
-
         /* Active workspace button. */
         section[data-testid="stSidebar"]
         div[data-testid="stHorizontalBlock"]:has(.eusee-workspace-marker)
@@ -2924,7 +2581,6 @@ def render_sidebar_access_settings_profile():
             color: #FFFFFF !important;
             box-shadow: 0 4px 10px rgba(35, 21, 47, 0.18) !important;
         }
-
         section[data-testid="stSidebar"]
         div[data-testid="stHorizontalBlock"]:has(.eusee-workspace-marker)
         div[data-testid="stButton"] button[kind="primary"]:hover {
@@ -2937,7 +2593,6 @@ def render_sidebar_access_settings_profile():
             color: #FFFFFF !important;
             transform: translateY(-1px);
         }
-
         /* Sign-in and logout buttons. */
         section[data-testid="stSidebar"]
         div[data-testid="stExpander"]
@@ -2951,19 +2606,16 @@ def render_sidebar_access_settings_profile():
         """,
         unsafe_allow_html=True,
     )
-
     # Marker used to isolate privilege-centre styling.
     st.sidebar.markdown(
         '<span class="eusee-privilege-marker"></span>',
         unsafe_allow_html=True,
     )
-
     with st.sidebar.expander(
         "🔐 Sign in / Register",
         expanded=True,
     ):
         st.markdown(f"**{display_name}**")
-
         st.caption(
             "Welcome."
             if signed_in
@@ -2972,7 +2624,6 @@ def render_sidebar_access_settings_profile():
                 "analyses available to EU SEE partners."
             )
         )
-
         # ---------------------------------------------------------
         # ADMIN WORKSPACE BUTTON TABS
         # ---------------------------------------------------------
@@ -2981,19 +2632,16 @@ def render_sidebar_access_settings_profile():
                 "eusee_sidebar_workspace",
                 "Dashboard",
             )
-
             workspace_col_1, workspace_col_2 = st.columns(
                 2,
                 gap="small",
             )
-
             with workspace_col_1:
                 # Marker allows CSS to target only this button row.
                 st.markdown(
                     '<span class="eusee-workspace-marker"></span>',
                     unsafe_allow_html=True,
                 )
-
                 dashboard_clicked = st.button(
                     "📊 Dashboard",
                     use_container_width=True,
@@ -3004,13 +2652,11 @@ def render_sidebar_access_settings_profile():
                     ),
                     key="eusee_dashboard_workspace_btn",
                 )
-
             with workspace_col_2:
                 st.markdown(
                     '<span class="eusee-workspace-marker"></span>',
                     unsafe_allow_html=True,
                 )
-
                 admin_clicked = st.button(
                     "⚙️ Admin",
                     use_container_width=True,
@@ -3021,17 +2667,13 @@ def render_sidebar_access_settings_profile():
                     ),
                     key="eusee_admin_workspace_btn",
                 )
-
             if dashboard_clicked and current_workspace != "Dashboard":
                 st.session_state["eusee_sidebar_workspace"] = "Dashboard"
                 st.rerun()
-
             if admin_clicked and current_workspace != "Admin":
                 st.session_state["eusee_sidebar_workspace"] = "Admin"
                 st.rerun()
-
         st.divider()
-
         # ---------------------------------------------------------
         # AUTHENTICATION CONTROLS
         # ---------------------------------------------------------
@@ -3042,14 +2684,12 @@ def render_sidebar_access_settings_profile():
             def _handle_sidebar_logout():
                 st.session_state["eusee_sidebar_workspace"] = "Dashboard"
                 logout()
-
             st.button(
                 "Logout",
                 use_container_width=True,
                 key="privilege_center_logout_btn",
                 on_click=_handle_sidebar_logout,
             )
-
         else:
             if st.button(
                 "🔐 Sign in / Register",
@@ -3071,12 +2711,9 @@ def render_sidebar_access_settings_profile():
                 st.session_state["refresh_token"] = None
                 st.session_state["_eusee_force_logged_out"] = False
                 st.rerun()
-                
 render_sidebar_access_settings_profile()
-
 render_classic_filter_header()
 inject_professional_sidebar_filter_css()
-
 # ---------------------------------------------------------
 # COUNTRY NAME NORMALIZATION
 # ---------------------------------------------------------
@@ -3087,7 +2724,6 @@ COUNTRY_NAME_NORMALIZATION = {
     "Democratic Republic of Congo 2": "Democratic Republic of the Congo",
     "Democratic Republic of the Congo": "Democratic Republic of the Congo",
 }
-
 if not data.empty and "alert-country" in data.columns:
     data["alert-country"] = (
         data["alert-country"]
@@ -3095,25 +2731,20 @@ if not data.empty and "alert-country" in data.columns:
         .str.strip()
         .replace(COUNTRY_NAME_NORMALIZATION)
     )
-
 # Sidebar compact/responsive override removed to restore the previous sidebar layout.
-
 regions_labels = [
     "Africa",
     "Middle East and North Africa",
     "Asia and the Pacific",
     "Americas and the Caribbean",
 ]
-
 with st.sidebar.expander("🌍 Dashboard filters", expanded=True) as sidebar_filter_box:
-  
     selected_regions = safe_multiselect(
         "Region",
         regions_labels,
         "selected_regions",
         container=sidebar_filter_box,
     )
-
     # ---------------------------------------------------------
     # FIXED EU SEE COUNTRY FILTER LIST
     # ---------------------------------------------------------
@@ -3208,14 +2839,12 @@ with st.sidebar.expander("🌍 Dashboard filters", expanded=True) as sidebar_fil
         "Zambia",
         "Zimbabwe",
     ]
-
     selected_countries = safe_multiselect(
         "Country",
         EUSEE_COUNTRY_FILTER_LIST,
         "selected_countries",
         container=sidebar_filter_box,
     )
-
     selected_alert_impacts = safe_multiselect(
         "Nature of Alert",
         data["alert-impact"].dropna().unique()
@@ -3224,7 +2853,6 @@ with st.sidebar.expander("🌍 Dashboard filters", expanded=True) as sidebar_fil
         "selected_alert_impacts",
         container=sidebar_filter_box,
     )
-
     selected_alert_types = safe_multiselect(
         "Impact of alert",
         data["alert-type"].dropna().unique()
@@ -3233,7 +2861,6 @@ with st.sidebar.expander("🌍 Dashboard filters", expanded=True) as sidebar_fil
         "selected_alert_types",
         container=sidebar_filter_box,
     )
-
     principle_options = (
         data["enabling-principle"]
         .dropna()
@@ -3248,44 +2875,36 @@ with st.sidebar.expander("🌍 Dashboard filters", expanded=True) as sidebar_fil
         if not data.empty and "enabling-principle" in data.columns
         else []
     )
-
     reverse_principle_map = {
     v: k for k, v in ENABLING_PRINCIPLE_LABEL_MAP.items()
     }
-
     principle_display_options = [
         label
         for label in ENABLING_PRINCIPLE_ORDER
         if label in reverse_principle_map
     ]
-
     selected_principle_display = safe_multiselect(
         "Enabling principle",
         principle_display_options,
         "selected_enabling_principle",
         container=sidebar_filter_box,
     )
-
     selected_enabling_principle = [
         reverse_principle_map[p]
         for p in selected_principle_display
     ]
-
     # ---------------------------------------------------------
     # GLOBAL DATE FILTER: SINGLE OPTIONAL CALENDAR RANGE
     # ---------------------------------------------------------
     selected_date_range = None
-
     if not data.empty and "creation_date" in data.columns:
         _date_values = pd.to_datetime(
             data["creation_date"],
             errors="coerce",
         ).dropna()
-
         if not _date_values.empty:
             _available_min_date = _date_values.min().date()
             _available_max_date = _date_values.max().date()
-
             selected_date_range = st.date_input(
                 "Date range",
                 value=(),  # Start with no dates selected on initial load/reset.
@@ -3293,22 +2912,18 @@ with st.sidebar.expander("🌍 Dashboard filters", expanded=True) as sidebar_fil
                 max_value=_available_max_date,
                 format="DD/MM/YYYY",
                 key="global_date_range",
-              
             )
         else:
             st.caption("Date filter unavailable: the dataset has no valid dates.")
     else:
         st.caption("Date filter unavailable: creation_date is not present.")
-
     reset_col1, reset_col2 = st.columns([1, 1])
-
     with reset_col1:
         reset_filters = st.button(
             "🔄 Reset",
             use_container_width=True,
             key="reset_sidebar_filters",
         )
-
     with reset_col2:
         st.button(
             "✅ Applied",
@@ -3316,7 +2931,6 @@ with st.sidebar.expander("🌍 Dashboard filters", expanded=True) as sidebar_fil
             disabled=True,
             key="filters_applied_note",
         )
-
 if reset_filters:
     for key in [
         "selected_regions",
@@ -3332,17 +2946,14 @@ if reset_filters:
         st.session_state.pop(key, None)
         st.session_state.pop(f"{key}_widget", None)
         st.session_state.pop(f"{key}_options_signature", None)
-
     # Clear the optional date range so reset restores the unfiltered dataset.
     st.session_state.pop("global_date_range", None)
-
     # Clear table searches too, so reset returns the Overview Data Preview to
     # the full active dataset immediately.
     for table_key in ["overview_summary_data_preview", "negative_summary_data_preview"]:
         st.session_state.pop(f"{table_key}_search", None)
         st.session_state.pop(f"{table_key}_row_limit", None)
     st.rerun()
-
 st.sidebar.markdown(
     """
     <div class="sidebar-filter-footer">
@@ -3352,13 +2963,11 @@ st.sidebar.markdown(
     """,
     unsafe_allow_html=True,
 )
-
 # ---------------- LATEST DATASET UPDATE TAG ----------------
 # Read the authoritative date calculated from _data_loaded above.
 # This avoids intermittent "Not available" values caused by relying
 # on state assignments inside the cached load_data() function.
 latest_update = latest_dataset_date_display
-
 st.sidebar.markdown(
     f"""
     <div class="sidebar-latest-update" role="status" aria-label="Latest dataset update">
@@ -3374,10 +2983,7 @@ st.sidebar.markdown(
     """,
     unsafe_allow_html=True,
 )
-
 # Keep the dataset update status as the final sidebar panel.
-
-
 # ---------------- FILTER DATA ----------------
 def contains_any(cell_value, selected_values):
     """Case-insensitive matcher for comma-separated enabling principles."""
@@ -3385,55 +2991,42 @@ def contains_any(cell_value, selected_values):
         return True
     if pd.isna(cell_value):
         return False
-
     selected_norm = {str(v).strip().lower() for v in selected_values if str(v).strip()}
     cell_terms = {
         part.strip().lower()
         for part in split_category_values(cell_value)
         if part.strip()
     }
-
     # Exact token match first; fallback substring keeps compatibility with older
     # records that may not use comma-separated principle values consistently.
     return bool(cell_terms & selected_norm) or any(
         sel in str(cell_value).strip().lower() for sel in selected_norm
     )
-
 # ---------------- FILTER DATA ----------------
-
 def _filter_is_unrestricted(session_key):
     """
     Returns True when the user has not actively restricted this filter.
-
     safe_multiselect() uses an empty widget selection to represent
     'all available values'.
     """
     widget_key = f"{session_key}_widget"
     widget_selection = st.session_state.get(widget_key, [])
-
     return (
         widget_selection is None
         or len(widget_selection) == 0
         or "Select all" in widget_selection
     )
-
-
 # Start with ALL records included.
 filter_mask = pd.Series(True, index=data.index)
-
-
 # ---------------- REGION ----------------
 if not _filter_is_unrestricted("selected_regions"):
     filter_mask &= data["region"].isin(selected_regions)
-
 # ---------------- COUNTRY ----------------
 if not _filter_is_unrestricted("selected_countries"):
     filter_mask &= data["alert-country"].isin(selected_countries)
-
 # ---------------- ALERT TYPE ----------------
 if not _filter_is_unrestricted("selected_alert_types"):
     filter_mask &= data["alert-type"].isin(selected_alert_types)
-
 # ---------------- ENABLING PRINCIPLE ----------------
 if not _filter_is_unrestricted("selected_enabling_principle"):
     filter_mask &= data["enabling-principle"].apply(
@@ -3442,44 +3035,33 @@ if not _filter_is_unrestricted("selected_enabling_principle"):
             selected_enabling_principle
         )
     )
-
 # ---------------- ALERT IMPACT ----------------
 if not _filter_is_unrestricted("selected_alert_impacts"):
     filter_mask &= data["alert-impact"].isin(selected_alert_impacts)
-
 # ---------------- DATE FILTER ----------------
 if "creation_date" in data.columns:
     _creation_dates_dt = pd.to_datetime(
         data["creation_date"],
         errors="coerce",
     )
-
     # Apply the filter only after both endpoints have been selected.
     # An empty or partially selected range leaves all dates included.
     if isinstance(selected_date_range, (tuple, list)) and len(selected_date_range) == 2:
         _range_start, _range_end = selected_date_range
-
         if _range_start is not None and _range_end is not None:
             _creation_dates = _creation_dates_dt.dt.date
             filter_mask &= (
                 _creation_dates.ge(_range_start)
                 & _creation_dates.le(_range_end)
             )
-
 # ---------------- FINAL FILTERED DATA ----------------
 filtered_global = data.loc[filter_mask].copy()
-
-
-
 st.session_state["eusee_active_filtered_df"] = filtered_global.copy()
-
 st.session_state["eusee_active_filter_summary"] = {
     "filtered_records": int(len(filtered_global)),
     "latest_dataset_date": st.session_state.get("latest_dataset_date", "Not available"),
     "basis": "Current active sidebar/dashboard filters"
 }
-
-
 # ---------------- ADMIN ROUTING FROM SIDEBAR PRIVILEGE CENTER ----------------
 # Admin users can switch between Dashboard and Admin inside the single User Privilege Center panel.
 # IMPORTANT: this block must run BEFORE the dashboard title and st.tabs() are created.
@@ -3487,31 +3069,22 @@ st.session_state["eusee_active_filter_summary"] = {
 if is_authenticated() and admin_is_admin() and st.session_state.get("eusee_sidebar_workspace") == "Admin":
     render_admin_page(data=data)
     st.stop()
-
 if not has_permission("view_dashboard"):
     render_access_locked("Dashboard", "view_dashboard permission")
     st.stop()
-
-
 # ---------------- DASHBOARD TITLE WITH ANIMATED DIVIDER AND TITLE ----------------
 st.markdown(f"""
 <div class="dashboard-title-shell">
-
 <h1 class="animated-title">
     EU SEE Dashboard
 </h1>
-
 <div class="animated-divider"></div>
-
 <div class="animated-subtitle">
     <br>Explore and analyse EU SEE data! This dashboard reflects the documentation of changes to the enabling environment for civil society, as reported by our network members in 80+ countries. We recommend complementing the data here with the primary source research available on the EU SEE website. Please consider: 
 <br>•	Due to differences in partner reporting practices by country, direct country comparisons are not recommended when using this data.  
 <br>•	Some alerts fall under more than one enabling environment principle. 
-
 </div>
-
 </div>
-
 <style>
 .dashboard-title-shell {{
     overflow: hidden;
@@ -3519,7 +3092,6 @@ st.markdown(f"""
     padding-top: 0rem !important;
     margin-bottom: 0.4rem !important;
 }}
-
 .animated-title {{
     margin: 0 0 0px 0 !important;
     padding: 0 !important;
@@ -3533,12 +3105,10 @@ st.markdown(f"""
     animation: titleFadeSlide 0.8s ease-out forwards;
     animation-delay: 0.2s;
 }}
-
 @keyframes titleFadeSlide {{
     from {{ opacity: 0; transform: translateY(-20px); }}
     to   {{ opacity: 1; transform: translateY(0); }}
 }}
-
 .animated-divider {{
     width: 15%;
     max-width: 120px;
@@ -3552,12 +3122,10 @@ st.markdown(f"""
     animation: dividerSlide 1s ease-out forwards;
     animation-delay: 0.6s;
 }}
-
 @keyframes dividerSlide {{
     from {{ transform: translateX(-120%); opacity: 0; }}
     to   {{ transform: translateX(0); opacity: 1; }}
 }}
-
 .animated-subtitle {{
     font-size: 14px;
     font-family: "Anek Devanagari", Arial, sans-serif;
@@ -3571,16 +3139,13 @@ st.markdown(f"""
     animation: subtitleFade 0.8s ease-out forwards;
     animation-delay: 1.0s;
 }}
-
 @keyframes subtitleFade {{
     from {{ opacity: 0; }}
     to   {{ opacity: 1; }}
 }}
 </style>
 """, unsafe_allow_html=True)
-
 # ---------------- CFR ANALYSIS MODULE ----------------
-
 # ------------------------------------------------------------
 # CFR CONFIGURATION
 # ------------------------------------------------------------
@@ -3588,17 +3153,14 @@ st.markdown(f"""
 # CFR_Export_YYYY_MM_DD.csv
 # The newest date in the filename is used by _find_cfr_source().
 CFR_SOURCE_FILENAME = "CFR_Export_2026_07_22.csv"
-
 CFR_SCORE_MIN = 1.0
 CFR_SCORE_MAX = 5.0
-
 # Consolidated CFR outputs. Original CFR_Export_*.csv files remain untouched.
 CFR_MASTER_DIR = EXPORT_DIR / "master"
 CFR_MASTER_CSV = CFR_MASTER_DIR / "CFR_Master_Dataset.csv"
 CFR_MASTER_XLSX = CFR_MASTER_DIR / "CFR_Master_Dataset.xlsx"
 CFR_MASTER_MANIFEST = CFR_MASTER_DIR / "CFR_Master_Metadata.json"
 CFR_MASTER_SHEET_NAME = "CFR Master"
-
 # Full source-column name -> compact dashboard name.
 CFR_PRINCIPLES = {
     "Respect and protection of fundamental freedoms": "P1",
@@ -3608,7 +3170,6 @@ CFR_PRINCIPLES = {
     "Supportive public culture and discourses on civil society": "P5",
     "Access to a secure digital environment": "P6",
 }
-
 CFR_PRINCIPLE_NAMES = {
     "P1": "Respect and protection of fundamental freedoms",
     "P2": "Supportive legal and regulatory framework",
@@ -3617,7 +3178,6 @@ CFR_PRINCIPLE_NAMES = {
     "P5": "Supportive public culture and discourses on civil society",
     "P6": "Access to a secure digital environment",
 }
-
 # Keep these colours consistent in the graph, badges and tables.
 CFR_PRINCIPLE_COLOURS = {
     "P1": "#5A0A78",
@@ -3627,7 +3187,6 @@ CFR_PRINCIPLE_COLOURS = {
     "P5": "#FF8C00",
     "P6": "#B40000",
 }
-
 CFR_PRINCIPLE_LIGHT_COLOURS = {
     "P1": "#5A0A78",
     "P2": "#FFB900",
@@ -3636,21 +3195,17 @@ CFR_PRINCIPLE_LIGHT_COLOURS = {
     "P5": "#FF8C00",
     "P6": "#B40000",
 }
-
 CFR_TEXT = "#660094"
 CFR_MUTED = "#E7EAF0"
 CFR_GRID = "#E7EAF0"
 CFR_PURPLE = "#660094"
-
 CFR_REGION_ORDER = [
     "Africa",
     "Americas and the Caribbean",
     "Asia and the Pacific",
     "Middle East and North Africa",
     "Unknown",
-
 ]
-
 # Use the same country normalisation applied to the alert dataset.
 CFR_COUNTRY_FIXES = {
     "Guinea-Bissau": "Guinea Bissau",
@@ -3672,14 +3227,11 @@ CFR_COUNTRY_FIXES = {
     "Hong Kong SAR": "Hong Kong",
     "Lebanon NAR": "Lebanon",
 }
-
-
 # ------------------------------------------------------------
 # DATA LOADING
 # ------------------------------------------------------------
 def _find_cfr_sources():
     """Return every available dated CFR export in chronological order.
-
     All files matching CFR_Export_YYYY_MM_DD.csv are included. If
     EUSEE_CFR_CSV points to an additional valid CSV, it is included too.
     Sorting from oldest to newest ensures that, when the same country/date
@@ -3690,9 +3242,7 @@ def _find_cfr_sources():
         r"^CFR_Export_(\d{4})_(\d{2})_(\d{2})\.csv$",
         re.IGNORECASE,
     )
-
     candidates = {}
-
     def add_candidate(path):
         path = Path(path).expanduser()
         if not path.exists() or not path.is_file():
@@ -3712,11 +3262,9 @@ def _find_cfr_sources():
             candidates[str(path.resolve())] = (export_date, path)
         except (OSError, ValueError):
             logging.warning("Ignoring CFR export with invalid date or path: %s", path)
-
     configured = os.getenv("EUSEE_CFR_CSV")
     if configured:
         add_candidate(configured)
-
     if EXPORT_DIR.exists():
         for path in EXPORT_DIR.glob("CFR_Export_*.csv"):
             if not path.is_file():
@@ -3727,30 +3275,22 @@ def _find_cfr_sources():
             add_candidate(path)
     else:
         logging.warning("CFR export directory does not exist: %s", EXPORT_DIR)
-
     ordered = sorted(
         candidates.values(),
         key=lambda item: (item[0], item[1].name.lower()),
     )
     paths = [path for _, path in ordered]
-
     logging.info("Discovered %s CFR export file(s).", len(paths))
     for export_date, path in ordered:
         logging.info("CFR export included: %s (export date: %s)", path, export_date.date())
-
     return paths
-
-
 def _find_cfr_source():
     """Return the newest available CFR export (used for the update badge)."""
     sources = _find_cfr_sources()
     return sources[-1] if sources else None
-
-
 def _load_country_metadata():
     """
     Load the same countries_metadata.json file used by load_data().
-
     Expected structure:
     {
         "Kenya": {
@@ -3760,23 +3300,16 @@ def _load_country_metadata():
     }
     """
     metadata_path = EXPORT_DIR / "countries_metadata.json"
-
     if not metadata_path.exists():
         return {}, f"Country metadata file not found: {metadata_path}"
-
     try:
         with metadata_path.open("r", encoding="utf-8") as metadata_file:
             metadata = json.load(metadata_file)
-
         if not isinstance(metadata, dict):
             return {}, "countries_metadata.json does not contain a JSON object."
-
         return metadata, ""
-
     except Exception as exc:
         return {}, f"Could not load countries_metadata.json: {exc}"
-
-
 @st.cache_data(show_spinner=False)
 def load_cfr_data(
     source_path,
@@ -3784,29 +3317,24 @@ def load_cfr_data(
     metadata_mtime=None,
 ):
     """Load every available CFR export, combine, de-duplicate and enrich.
-
     ``source_path`` accepts one path or a list/tuple of paths. The mtime
     arguments are cache keys so Streamlit refreshes when any source or the
     country metadata changes.
     """
     del source_mtime, metadata_mtime
-
     source_paths = (
         list(source_path)
         if isinstance(source_path, (list, tuple))
         else [source_path]
     )
     source_paths = [Path(path) for path in source_paths if path]
-
     if not source_paths:
         raise FileNotFoundError("No CFR export files were found.")
-
     required_columns = [
         "Country",
         *CFR_PRINCIPLES.keys(),
         "Last Modified",
     ]
-
     frames = []
     filename_pattern = re.compile(
         r"^CFR_Export_(\d{4})_(\d{2})_(\d{2})\.csv$",
@@ -3819,7 +3347,6 @@ def load_cfr_data(
             raise ValueError(
                 f"Missing CFR columns in {path.name}: " + ", ".join(missing_columns)
             )
-
         match = filename_pattern.match(path.name)
         if match:
             export_date = datetime(
@@ -3827,18 +3354,14 @@ def load_cfr_data(
             )
         else:
             export_date = datetime.fromtimestamp(path.stat().st_mtime)
-
         frame = frame.copy()
         frame["_CFR_EXPORT_DATE"] = export_date
         frame["_CFR_EXPORT_ORDER"] = source_order
         frame["_CFR_SOURCE_FILE"] = path.name
         frames.append(frame)
-
     # Concatenate all snapshots before applying the country/date key.
     cfr = pd.concat(frames, ignore_index=True, sort=False)
-
     cfr = cfr.copy()
-
     # Country cleaning and normalisation.
     cfr["Country"] = (
         cfr["Country"]
@@ -3847,24 +3370,20 @@ def load_cfr_data(
         .str.strip()
         .replace(CFR_COUNTRY_FIXES)
     )
-
     cfr = cfr[
         cfr["Country"].ne("")
         & cfr["Country"].str.lower().ne("nan")
     ].copy()
-
     # Convert all six principle scores to numeric values.
     for source_column in CFR_PRINCIPLES:
         cfr[source_column] = pd.to_numeric(
             cfr[source_column],
             errors="coerce",
         )
-
     # Parse the modification date and derive the CFR reporting year.
     # The current export does not contain a separate Year field, so the
     # reporting year is taken from Last Modified.
     raw_last_modified = cfr["Last Modified"].astype("string").str.strip()
-
     # Preserve the calendar date written in ISO timestamps. In particular,
     # do not convert an offset-aware local timestamp to UTC before extracting
     # its date, because that can move a record to the previous/next day.
@@ -3876,7 +3395,6 @@ def load_cfr_data(
         iso_calendar_dates,
         errors="coerce",
     )
-
     # Fall back to pandas parsing for non-ISO date formats while retaining
     # the calendar date represented by each individual source value.
     fallback_mask = parsed_last_modified.isna() & raw_last_modified.notna()
@@ -3891,7 +3409,6 @@ def load_cfr_data(
             fallback_dates,
             errors="coerce",
         )
-
     cfr["Last Modified"] = pd.to_datetime(
         parsed_last_modified,
         errors="coerce",
@@ -3901,7 +3418,6 @@ def load_cfr_data(
     cfr["_CFR_COUNTRY_KEY"] = (
         cfr["Country"].astype("string").str.strip().str.casefold()
     )
-
     # A record without a valid country or date cannot participate in the
     # required Country + date uniqueness key, so exclude it explicitly.
     missing_date_count = int(cfr["Last Modified"].isna().sum())
@@ -3912,7 +3428,6 @@ def load_cfr_data(
         )
     cfr = cfr[cfr["Last Modified"].notna()].copy()
     cfr["CFR Year"] = cfr["Last Modified"].dt.year.astype("Int64")
-
     # Permalink remains optional in the new simplified table.
     if "Permalink" not in cfr.columns:
         cfr["Permalink"] = ""
@@ -3923,10 +3438,8 @@ def load_cfr_data(
             .astype(str)
             .str.strip()
         )
-
     # Load the same country metadata used by the alerts dataset.
     country_metadata, metadata_error = _load_country_metadata()
-
     cfr["continent"] = cfr["Country"].apply(
         lambda country: country_metadata.get(
             country,
@@ -3936,22 +3449,17 @@ def load_cfr_data(
             "Unknown",
         )
     )
-
     # Explicitly use the existing continent_to_region() function.
     cfr["region"] = cfr["continent"].apply(
         continent_to_region
     )
-
     # Compact principle aliases used by the presentation layer.
     cfr = cfr.rename(columns=CFR_PRINCIPLES)
-
     principle_columns = list(CFR_PRINCIPLES.values())
-
     cfr["Overall CFR"] = cfr[principle_columns].mean(
         axis=1,
         skipna=True,
     )
-
     # Retain exactly one observation per country per reporting year.
     # The latest Last Modified date wins; if that date occurs in multiple
     # exports, the most recently dated export (then latest source order) wins.
@@ -3979,7 +3487,6 @@ def load_cfr_data(
         "%s superseded country-year row(s) removed, %s latest country-year records retained.",
         len(source_paths), before_deduplication, duplicate_count, len(cfr),
     )
-
     # Remove ingestion-only fields from the dataframe exposed to the dashboard.
     cfr = cfr.drop(
         columns=[
@@ -3990,16 +3497,12 @@ def load_cfr_data(
         ],
         errors="ignore",
     )
-
     cfr.attrs["metadata_error"] = metadata_error
     cfr.attrs["source_file_count"] = len(source_paths)
     cfr.attrs["rows_before_deduplication"] = before_deduplication
     cfr.attrs["duplicate_country_date_rows_removed"] = duplicate_count
     cfr.attrs["unique_country_date_rows"] = len(cfr)
-
     return cfr
-
-
 def _cfr_source_signature(source_paths):
     """Build a cache-safe signature that changes when any export changes."""
     signature = []
@@ -4007,7 +3510,6 @@ def _cfr_source_signature(source_paths):
         path = Path(source)
         stat = path.stat()
         signature.append((str(path.resolve()), int(stat.st_size), int(stat.st_mtime_ns)))
-
     metadata_path = EXPORT_DIR / "countries_metadata.json"
     if metadata_path.exists():
         metadata_stat = metadata_path.stat()
@@ -4018,18 +3520,13 @@ def _cfr_source_signature(source_paths):
         )
     else:
         metadata_signature = None
-
     return tuple(signature), metadata_signature
-
-
 def _write_cfr_master_outputs(dataframe):
     """Atomically write the consolidated CSV and its one-sheet Excel copy."""
     CFR_MASTER_DIR.mkdir(parents=True, exist_ok=True)
-
     csv_tmp = CFR_MASTER_CSV.with_name(CFR_MASTER_CSV.name + ".tmp")
     dataframe.to_csv(csv_tmp, index=False, encoding="utf-8-sig")
     os.replace(csv_tmp, CFR_MASTER_CSV)
-
     # Excel is a companion inspection copy; the CSV remains authoritative.
     xlsx_tmp = CFR_MASTER_XLSX.with_name("CFR_Master_Dataset.tmp.xlsx")
     try:
@@ -4055,18 +3552,14 @@ def _write_cfr_master_outputs(dataframe):
         if xlsx_tmp.exists():
             xlsx_tmp.unlink()
         raise
-
-
 def _load_cfr_master_dataset(source_paths, force_refresh=False):
     """Refresh the master files when source exports change, then load the CSV.
-
     The master CSV is the authoritative dashboard dataset. A persistent
     metadata manifest records source-file signatures so new or modified
     exports are detected across dashboard sessions and on subsequent reruns.
     """
     if not source_paths:
         raise FileNotFoundError("No CFR export files were found.")
-
     CFR_MASTER_DIR.mkdir(parents=True, exist_ok=True)
     source_signature, metadata_signature = _cfr_source_signature(source_paths)
     combined_signature = (source_signature, metadata_signature)
@@ -4082,23 +3575,19 @@ def _load_cfr_master_dataset(source_paths, force_refresh=False):
                 manifest = json.load(manifest_file)
         except Exception:
             logging.warning("Could not read CFR master metadata; rebuilding the master dataset.")
-
     should_refresh = (
         force_refresh
         or not CFR_MASTER_CSV.exists()
         or manifest.get("source_signature") != signature_token
         or manifest.get("processing_version") != 2
     )
-
     refreshed = False
     refresh_stats = {}
-
     if should_refresh:
         # Pass the signatures as cache keys and clear the old cached result
         # when an administrator explicitly requests a refresh.
         if force_refresh:
             load_cfr_data.clear()
-
         metadata_mtime = (
             (EXPORT_DIR / "countries_metadata.json").stat().st_mtime
             if (EXPORT_DIR / "countries_metadata.json").exists()
@@ -4149,7 +3638,6 @@ def _load_cfr_master_dataset(source_paths, force_refresh=False):
             ).astype("Int64")
         _, metadata_error = _load_country_metadata()
         cfr.attrs["metadata_error"] = metadata_error
-
     cfr.attrs["master_csv_path"] = str(CFR_MASTER_CSV)
     cfr.attrs["master_xlsx_path"] = str(CFR_MASTER_XLSX)
     cfr.attrs["master_refreshed"] = refreshed
@@ -4160,7 +3648,6 @@ def _load_cfr_master_dataset(source_paths, force_refresh=False):
     if not refreshed:
         cfr.attrs["master_refresh_stats"] = manifest.get("refresh_stats", {})
     return cfr
-
 # ------------------------------------------------------------
 # CFR CSS
 # ------------------------------------------------------------
@@ -4175,7 +3662,6 @@ def _inject_cfr_dashboard_css():
                 sans-serif;
             color: #101B57;
         }
-
         .cfr-page-title {
             margin: 1px 0 0 0;
             color: #101B57;
@@ -4184,7 +3670,6 @@ def _inject_cfr_dashboard_css():
             font-weight: 950;
             letter-spacing: -.02em;
         }
-
         .cfr-page-subtitle-row {
             display: flex;
             align-items: center;
@@ -4194,7 +3679,6 @@ def _inject_cfr_dashboard_css():
             /* Keep the score-scale note close to the summary cards below. */
             margin: 8px 0 0 0;
         }
-
         .cfr-page-subtitle {
             flex: 1 1 auto;
             margin: 0;
@@ -4203,7 +3687,6 @@ def _inject_cfr_dashboard_css():
             line-height: 1.45;
             font-weight: 550;
         }
-
         .cfr-last-updated-badge {
             display: inline-flex;
             align-items: center;
@@ -4222,17 +3705,14 @@ def _inject_cfr_dashboard_css():
             font-weight: 850;
             box-shadow: 0 2px 7px rgba(102, 0, 148, .06);
         }
-
         .cfr-last-updated-badge .cfr-last-updated-label {
             color: #667085;
             font-weight: 700;
         }
-
         .cfr-last-updated-badge .cfr-last-updated-date {
             color: #660094;
             font-weight: 900;
         }
-
         @media (max-width: 700px) {
             .cfr-page-subtitle-row {
                 flex-direction: column;
@@ -4240,7 +3720,6 @@ def _inject_cfr_dashboard_css():
                 gap: 8px;
             }
         }
-
         .cfr-kpi-grid {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4248,7 +3727,6 @@ def _inject_cfr_dashboard_css():
             /* Remove excess top whitespace between the subtitle and KPI cards. */
             margin: 0 0 18px 0;
         }
-
         .cfr-kpi-card {
             min-height: 118px;
             display: grid;
@@ -4262,7 +3740,6 @@ def _inject_cfr_dashboard_css():
             border-radius: 14px;
             box-shadow: 0 5px 16px rgba(16, 24, 40, .035);
         }
-
         .cfr-kpi-content {
             min-width: 0;
             display: flex;
@@ -4271,7 +3748,6 @@ def _inject_cfr_dashboard_css():
             align-items: flex-start;
             text-align: left;
         }
-
         .cfr-kpi-icon {
             width: 56px;
             height: 56px;
@@ -4290,7 +3766,6 @@ def _inject_cfr_dashboard_css():
             font-size: 28px;
             line-height: 1;
         }
-
         .cfr-kpi-title {
             color: #101B57;
             font-size: 13px;
@@ -4298,7 +3773,6 @@ def _inject_cfr_dashboard_css():
             font-weight: 900;
             white-space: normal;
         }
-
         .cfr-kpi-value {
             margin-top: 7px;
             color: #008CAA;
@@ -4307,7 +3781,6 @@ def _inject_cfr_dashboard_css():
             font-weight: 950;
             font-variant-numeric: tabular-nums;
         }
-
         .cfr-kpi-note {
             margin-top: 5px;
             color: #52628C;
@@ -4315,7 +3788,6 @@ def _inject_cfr_dashboard_css():
             line-height: 1.2;
             font-weight: 550;
         }
-
         .cfr-panel {
             height: 100%;
             box-sizing: border-box;
@@ -4325,14 +3797,12 @@ def _inject_cfr_dashboard_css():
             border-radius: 14px;
             box-shadow: 0 5px 16px rgba(16, 24, 40, .035);
         }
-
         .cfr-panel-title {
             color: #101B57;
             font-size: 17px;
             line-height: 1.15;
             font-weight: 950;
         }
-
         .cfr-panel-note {
             margin-top: 3px;
             margin-bottom: 10px;
@@ -4341,7 +3811,6 @@ def _inject_cfr_dashboard_css():
             line-height: 1.3;
             font-weight: 550;
         }
-
         /*
         The chart panel uses Streamlit's real bordered container so the
         heading, selector and Plotly chart remain inside one DOM panel.
@@ -4351,7 +3820,6 @@ def _inject_cfr_dashboard_css():
         .cfr-region-panel-marker {
             display: none;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
         .cfr-region-panel-marker
     ) {
@@ -4365,19 +3833,16 @@ def _inject_cfr_dashboard_css():
         box-shadow: 0 5px 16px rgba(16, 24, 40, .035) !important;
         overflow: hidden !important;
     }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-region-panel-marker
         ) > div {
             gap: 0 !important;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-region-panel-marker
         ) div[data-testid="stSelectbox"] label {
             display: none !important;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-region-panel-marker
         ) div[data-baseweb="select"] > div {
@@ -4388,7 +3853,6 @@ def _inject_cfr_dashboard_css():
             background: #FFFFFF !important;
             box-shadow: 0 1px 3px rgba(16, 24, 40, .04) !important;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-region-panel-marker
         ) div[data-baseweb="select"] span {
@@ -4396,7 +3860,6 @@ def _inject_cfr_dashboard_css():
             font-size: 11px !important;
             font-weight: 750 !important;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
         ) {
@@ -4408,18 +3871,15 @@ def _inject_cfr_dashboard_css():
             border-radius: 14px !important;
             box-shadow: 0 5px 16px rgba(16, 24, 40, .035) !important;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
         ) > div {
             gap: 0 !important;
         }
-
         .cfr-chart-panel-heading {
             padding-top: 1px;
             padding-bottom: 4px;
         }
-
         /* Keep both upper CFR panels the same height. */
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
@@ -4428,14 +3888,12 @@ def _inject_cfr_dashboard_css():
             height: 470px;
             overflow: hidden;
         }
-
         .cfr-top-panel-height {
             min-height: 470px;
             height: 470px;
             box-sizing: border-box;
             overflow: hidden;
         }
-
         .cfr-chart-panel-selector-label {
             margin-bottom: 4px;
             color: #101B57;
@@ -4444,20 +3902,17 @@ def _inject_cfr_dashboard_css():
             font-weight: 900;
             text-align: left;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
         ) div[data-testid="stSelectbox"] {
             margin-top: 0 !important;
             margin-bottom: 0 !important;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
         ) div[data-testid="stSelectbox"] label {
             display: none !important;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
         ) div[data-baseweb="select"] > div {
@@ -4467,7 +3922,6 @@ def _inject_cfr_dashboard_css():
             background: #FFFFFF !important;
             box-shadow: 0 1px 3px rgba(16, 24, 40, .04) !important;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
         ) div[data-baseweb="select"] span {
@@ -4475,13 +3929,11 @@ def _inject_cfr_dashboard_css():
             font-size: 11px !important;
             font-weight: 750 !important;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
         ) div[data-testid="stPlotlyChart"] {
             margin-top: 2px !important;
         }
-
         /* =====================================================
            REFERENCE-MATCHED CFR UPPER PANELS
            ===================================================== */
@@ -4493,38 +3945,32 @@ def _inject_cfr_dashboard_css():
             padding: 14px 18px 14px 18px !important;
             overflow: visible !important;
         }
-
         .cfr-top-panel-height {
             min-height: 430px !important;
             height: auto !important;
             padding: 14px 18px 14px 18px !important;
             overflow: visible !important;
         }
-
         .cfr-panel-title {
             font-size: 16px;
             line-height: 1.12;
             letter-spacing: -0.01em;
         }
-
         .cfr-panel-note {
             margin-top: 4px;
             margin-bottom: 10px;
             font-size: 10.5px;
             line-height: 1.25;
         }
-
         .cfr-chart-panel-heading {
             padding: 0;
         }
-
         .cfr-chart-panel-selector-label {
             margin: 0 0 3px 0;
             font-size: 9.5px;
             line-height: 1;
             text-align: left;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
         ) div[data-baseweb="select"] > div {
@@ -4532,7 +3978,6 @@ def _inject_cfr_dashboard_css():
             height: 34px !important;
             border-radius: 7px !important;
         }
-
         /* Left principle-score matrix. */
         .cfr-principle-matrix {
             width: 100%;
@@ -4540,7 +3985,6 @@ def _inject_cfr_dashboard_css():
             color: #101B57;
             font-family: "Anek Devanagari", Arial, sans-serif;
         }
-
         .cfr-principle-grid {
             display: grid;
             grid-template-columns:
@@ -4550,7 +3994,6 @@ def _inject_cfr_dashboard_css():
             align-items: center;
             column-gap: 12px;
         }
-
         .cfr-principle-header {
             min-height: 43px;
             padding-bottom: 4px;
@@ -4558,18 +4001,15 @@ def _inject_cfr_dashboard_css():
             font-size: 10px;
             font-weight: 900;
         }
-
         .cfr-principle-header-left {
             align-self: end;
             padding-bottom: 4px;
         }
-
         .cfr-scale-header {
             display: grid;
             grid-template-rows: 17px 20px;
             align-items: end;
         }
-
         .cfr-scale-ends {
             display: flex;
             justify-content: space-between;
@@ -4577,7 +4017,6 @@ def _inject_cfr_dashboard_css():
             font-size: 9.8px;
             font-weight: 900;
         }
-
         .cfr-scale-ticks {
             display: grid;
             grid-template-columns: repeat(5, 1fr);
@@ -4585,18 +4024,15 @@ def _inject_cfr_dashboard_css():
             font-size: 10px;
             font-weight: 900;
         }
-
         .cfr-score-header {
             align-self: end;
             padding-bottom: 4px;
             text-align: center;
             white-space: nowrap;
         }
-
         .cfr-principle-row {
             min-height: 45px;
         }
-
         .cfr-principle-label {
             display: grid;
             grid-template-columns: 36px minmax(0, 1fr);
@@ -4604,7 +4040,6 @@ def _inject_cfr_dashboard_css():
             column-gap: 10px;
             min-width: 0;
         }
-
         .cfr-principle-badge {
             width: 35px;
             height: 25px;
@@ -4618,7 +4053,6 @@ def _inject_cfr_dashboard_css():
             font-weight: 950;
             box-shadow: inset 0 -1px 0 rgba(0,0,0,.08);
         }
-
         .cfr-principle-name {
             min-width: 0;
             color: #101B57;
@@ -4627,14 +4061,12 @@ def _inject_cfr_dashboard_css():
             font-weight: 850;
             white-space: normal;
         }
-
         .cfr-score-track-wrap {
             position: relative;
             height: 22px;
             display: flex;
             align-items: center;
         }
-
         .cfr-score-track {
             position: relative;
             width: 100%;
@@ -4643,7 +4075,6 @@ def _inject_cfr_dashboard_css():
             background: #E4E6E8;
             overflow: visible;
         }
-
         .cfr-score-progress {
             position: absolute;
             left: 0;
@@ -4651,7 +4082,6 @@ def _inject_cfr_dashboard_css():
             height: 5px;
             border-radius: 999px;
         }
-
         .cfr-score-dot {
             position: absolute;
             top: 50%;
@@ -4662,7 +4092,6 @@ def _inject_cfr_dashboard_css():
             transform: translate(-50%, -50%);
             box-shadow: 0 1px 3px rgba(16, 24, 40, .20);
         }
-
         .cfr-score-value {
             color: #5A0A78;
             text-align: center;
@@ -4671,7 +4100,6 @@ def _inject_cfr_dashboard_css():
             font-weight: 950;
             font-variant-numeric: tabular-nums;
         }
-
         /* Reference-matched regional matrix. */
         .cfr-region-scroll {
             width: 100%;
@@ -4683,7 +4111,6 @@ def _inject_cfr_dashboard_css():
             border-radius: 0 !important;
             overflow: visible !important;
         }
-
         table.cfr-region-table{
             width:100%;
             table-layout:fixed;
@@ -4692,22 +4119,18 @@ def _inject_cfr_dashboard_css():
             border-radius:12px;
             overflow:hidden;
         }
-
         table.cfr-region-table th,
         table.cfr-region-table td{
             border-right:1px solid #DDE4EE !important;
             border-bottom:1px solid #DDE4EE !important;
         }
-
         table.cfr-region-table tr:last-child td{
             border-bottom:1px solid #DDE4EE !important;
         }
-
         table.cfr-region-table th:last-child,
         table.cfr-region-table td:last-child{
             border-right:1px solid #DDE4EE !important;
         }
-
         table.cfr-region-table thead th {
             position: static !important;
             height: 48px;
@@ -4717,7 +4140,6 @@ def _inject_cfr_dashboard_css():
             border-bottom: 1px solid #E3E8F0 !important;
             vertical-align: bottom;
         }
-
         table.cfr-region-table tbody td {
             height: 50px;
             padding: 7px 8px !important;
@@ -4729,11 +4151,9 @@ def _inject_cfr_dashboard_css():
             font-weight: 600;
             vertical-align: middle;
         }
-
         table.cfr-region-table tbody tr:last-child td {
             border-bottom: 1 !important;
         }
-
         table.cfr-region-table th:first-child,
         table.cfr-region-table td:first-child {
             width: 29% !important;
@@ -4745,19 +4165,16 @@ def _inject_cfr_dashboard_css():
             color: #101B57;
             font-weight: 850;
         }
-
         table.cfr-region-table th:not(:first-child),
         table.cfr-region-table td:not(:first-child) {
             width: 11.83% !important;
             text-align: center !important;
             white-space: nowrap !important;
         }
-
         table.cfr-region-table th:last-child,
         table.cfr-region-table td:last-child {
             border-right: 1 !important;
         }
-
         table.cfr-region-table .cfr-principle-head {
             width: 64px !important;
             min-width: 0 !important;
@@ -4768,36 +4185,30 @@ def _inject_cfr_dashboard_css():
             font-size: 14px !important;
             font-weight: 950 !important;
         }
-
         table.cfr-region-table tbody tr:hover {
             background: transparent !important;
             box-shadow: none !important;
         }
-
         /* Stretch both upper-column wrappers to equal height. */
         div[data-testid="stHorizontalBlock"]:has(
             .cfr-chart-panel-marker
         ) {
             align-items: stretch !important;
         }
-
         div[data-testid="stHorizontalBlock"]:has(
             .cfr-chart-panel-marker
         ) > div[data-testid="stColumn"] {
             display: flex !important;
             flex-direction: column !important;
         }
-
         div[data-testid="stHorizontalBlock"]:has(
             .cfr-chart-panel-marker
         ) > div[data-testid="stColumn"] > div {
             flex: 1 1 auto;
         }
-
         .cfr-country-table-panel {
             margin-top: 14px;
         }
-
         .cfr-table-scroll {
             width: 100%;
             overflow-x: auto;
@@ -4806,20 +4217,17 @@ def _inject_cfr_dashboard_css():
             border-radius: 10px;
             background: #FFFFFF;
         }
-
         .cfr-region-scroll {
             width: 100%;
             max-height: 430px;
             overflow-x: hidden !important;
             overflow-y: auto;
         }
-
         table.cfr-region-table {
             width: 100% !important;
             min-width: 0 !important;
             table-layout: fixed !important;
         }
-
         table.cfr-region-table th,
         table.cfr-region-table td {
             padding: 9px 5px !important;
@@ -4827,7 +4235,6 @@ def _inject_cfr_dashboard_css():
             overflow: hidden;
             text-overflow: ellipsis;
         }
-
         table.cfr-region-table th:first-child,
         table.cfr-region-table td:first-child {
             width: 42%;
@@ -4837,14 +4244,12 @@ def _inject_cfr_dashboard_css():
             overflow-wrap: anywhere;
             text-overflow: clip;
         }
-
         table.cfr-region-table th:not(:first-child),
         table.cfr-region-table td:not(:first-child) {
             width: 9.66%;
             text-align: center;
             white-space: nowrap;
         }
-
         table.cfr-region-table .cfr-principle-head {
             min-width: 0;
             width: 27px;
@@ -4853,11 +4258,9 @@ def _inject_cfr_dashboard_css():
             border-radius: 6px;
             font-size: 9.5px;
         }
-
         .cfr-country-scroll {
             max-height: 485px;
         }
-
         table.cfr-table {
             width: 100%;
             min-width: 760px;
@@ -4872,7 +4275,6 @@ def _inject_cfr_dashboard_css():
                 sans-serif;
             font-size: 11.5px;
         }
-
         table.cfr-table th,
         table.cfr-table td {
             padding: 10px 11px;
@@ -4881,16 +4283,13 @@ def _inject_cfr_dashboard_css():
             text-align: center;
             vertical-align: middle;
         }
-
         table.cfr-table th:last-child,
         table.cfr-table td:last-child {
             border-right: 0;
         }
-
         table.cfr-table tbody tr:last-child td {
             border-bottom: 0;
         }
-
         table.cfr-table thead th {
             position: sticky;
             top: 0;
@@ -4899,37 +4298,31 @@ def _inject_cfr_dashboard_css():
             color: #101B57;
             font-weight: 900;
         }
-
         table.cfr-table th.cfr-left,
         table.cfr-table td.cfr-left {
             width: 31%;
             text-align: left;
             font-weight: 800;
         }
-
         table.cfr-country-table th.cfr-left,
         table.cfr-country-table td.cfr-left {
             width: 25%;
         }
-
         table.cfr-country-table th,
         table.cfr-country-table td {
             padding-top: 8px;
             padding-bottom: 8px;
         }
-
         table.cfr-table tbody tr {
             transition:
                 background-color .15s ease,
                 box-shadow .15s ease;
         }
-
         table.cfr-table tbody tr:hover {
             background: #FAF8FF;
             box-shadow:
                 inset 3px 0 0 #6C4CF1;
         }
-
         .cfr-principle-head {
             display: inline-flex;
             min-width: 54px;
@@ -4942,12 +4335,10 @@ def _inject_cfr_dashboard_css():
             font-size: 13px;
             font-weight: 950;
         }
-
         .cfr-date-cell {
             color: #344054;
             white-space: nowrap;
         }
-
         .cfr-report-link {
             display: inline-flex;
             align-items: center;
@@ -4975,21 +4366,18 @@ def _inject_cfr_dashboard_css():
                 transform .15s ease,
                 box-shadow .15s ease;
         }
-
         .cfr-report-link:hover {
             background: #EEE6FF;
             border-color: #9B7AE0;
             box-shadow: 0 3px 8px rgba(91, 33, 182, .12);
             transform: translateY(-1px);
         }
-
         .cfr-report-unavailable {
             color: #98A2B3;
             font-size: 10.5px;
             font-weight: 700;
             white-space: nowrap;
         }
-
         .cfr-empty {
             padding: 28px 18px;
             border: 1px dashed #D6DAE4;
@@ -5000,23 +4388,19 @@ def _inject_cfr_dashboard_css():
             font-size: 12px;
             font-weight: 700;
         }
-
         div[data-testid="stPlotlyChart"] {
             width: 100% !important;
             overflow: hidden !important;
         }
-
         .cfr-panel div[data-testid="stSelectbox"] {
             margin-top: -3px;
             margin-bottom: 2px;
         }
-
         .cfr-panel div[data-testid="stSelectbox"] label {
             color: #101B57 !important;
             font-size: 10px !important;
             font-weight: 900 !important;
         }
-
         .cfr-panel div[data-baseweb="select"] > div {
             min-height: 34px !important;
             border: 1px solid #D8DDE7 !important;
@@ -5024,7 +4408,6 @@ def _inject_cfr_dashboard_css():
             background: #FFFFFF !important;
             box-shadow: none !important;
         }
-
         /* =====================================================
            CFR MOBILE RESPONSIVENESS
            ===================================================== */
@@ -5039,7 +4422,6 @@ def _inject_cfr_dashboard_css():
             min-width: 0;
             box-sizing: border-box;
         }
-
         .cfr-table-scroll,
         .cfr-region-scroll,
         .cfr-country-scroll {
@@ -5049,7 +4431,6 @@ def _inject_cfr_dashboard_css():
             overscroll-behavior-x: contain;
             scrollbar-width: thin;
         }
-
         .cfr-table-scroll::after,
         .cfr-region-scroll::after,
         .cfr-country-scroll::after {
@@ -5062,7 +4443,6 @@ def _inject_cfr_dashboard_css():
             font-weight: 700;
             text-align: left;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"]:has(
             .cfr-chart-panel-marker
         ) div[data-testid="stPlotlyChart"],
@@ -5079,35 +4459,29 @@ def _inject_cfr_dashboard_css():
             max-width: 100% !important;
             min-width: 0 !important;
         }
-
         @media (max-width: 900px) {
             .cfr-kpi-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: 10px;
                 margin: 14px 0;
             }
-
             .cfr-kpi-card {
                 min-height: 96px;
                 grid-template-columns: 46px minmax(0, 1fr);
                 column-gap: 11px;
                 padding: 13px 14px;
             }
-
             .cfr-kpi-card:last-child {
                 grid-column: 1 / -1;
             }
-
             .cfr-kpi-icon {
                 width: 44px;
                 height: 44px;
                 font-size: 22px;
             }
-
             .cfr-kpi-value {
                 font-size: 24px;
             }
-
             div[data-testid="stVerticalBlockBorderWrapper"]:has(
                 .cfr-chart-panel-marker
             ),
@@ -5118,7 +4492,6 @@ def _inject_cfr_dashboard_css():
                 padding: 13px !important;
                 overflow: visible !important;
             }
-
             /* Stack the CFR panel heading and country selector. */
             div[data-testid="stVerticalBlockBorderWrapper"]:has(
                 .cfr-chart-panel-marker
@@ -5126,7 +4499,6 @@ def _inject_cfr_dashboard_css():
                 flex-wrap: wrap !important;
                 gap: 8px !important;
             }
-
             div[data-testid="stVerticalBlockBorderWrapper"]:has(
                 .cfr-chart-panel-marker
             ) div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
@@ -5134,22 +4506,18 @@ def _inject_cfr_dashboard_css():
                 min-width: 0 !important;
                 flex: 1 1 100% !important;
             }
-
             .cfr-chart-panel-selector-label {
                 margin-top: 2px;
             }
-
             /* Convert every principle row into a compact two-line mobile card. */
             .cfr-principle-header {
                 display: none !important;
             }
-
             .cfr-principle-matrix {
                 display: grid;
                 gap: 8px;
                 margin-top: 10px;
             }
-
             .cfr-principle-grid.cfr-principle-row {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) 48px;
@@ -5164,13 +4532,11 @@ def _inject_cfr_dashboard_css():
                 border-radius: 10px;
                 background: #FCFCFD;
             }
-
             .cfr-principle-row .cfr-principle-label {
                 grid-area: label;
                 grid-template-columns: 34px minmax(0, 1fr);
                 column-gap: 8px;
             }
-
             .cfr-principle-row .cfr-score-track-wrap {
                 grid-area: track;
                 width: 100%;
@@ -5178,36 +4544,30 @@ def _inject_cfr_dashboard_css():
                 padding: 0 5px;
                 box-sizing: border-box;
             }
-
             .cfr-principle-row .cfr-score-value {
                 grid-area: value;
                 align-self: center;
                 justify-self: end;
                 font-size: 15px;
             }
-
             .cfr-principle-name {
                 font-size: 10.5px;
                 line-height: 1.2;
                 overflow-wrap: anywhere;
             }
-
             .cfr-principle-badge {
                 width: 33px;
                 height: 24px;
                 font-size: 12px;
             }
-
             .cfr-score-track,
             .cfr-score-progress {
                 height: 6px;
             }
-
             .cfr-score-dot {
                 width: 14px;
                 height: 14px;
             }
-
             .cfr-table-scroll,
             .cfr-region-scroll,
             .cfr-country-scroll {
@@ -5218,7 +4578,6 @@ def _inject_cfr_dashboard_css():
                 overflow-x: auto !important;
                 overflow-y: auto !important;
             }
-
             .cfr-table-scroll::after,
             .cfr-region-scroll::after,
             .cfr-country-scroll::after {
@@ -5227,7 +4586,6 @@ def _inject_cfr_dashboard_css():
                 left: 0;
                 background: #FFFFFF;
             }
-
             table.cfr-region-table,
             table.cfr-country-table,
             table.cfr-table {
@@ -5235,7 +4593,6 @@ def _inject_cfr_dashboard_css():
                 min-width: 700px !important;
                 table-layout: auto !important;
             }
-
             table.cfr-region-table th:first-child,
             table.cfr-region-table td:first-child,
             table.cfr-country-table th:first-child,
@@ -5248,13 +4605,11 @@ def _inject_cfr_dashboard_css():
                 background: #FFFFFF;
                 box-shadow: 1px 0 0 #E9ECF2;
             }
-
             table.cfr-region-table thead th:first-child,
             table.cfr-country-table thead th:first-child {
                 z-index: 5;
                 background: #FAFBFC;
             }
-
             table.cfr-region-table th,
             table.cfr-region-table td,
             table.cfr-country-table th,
@@ -5263,7 +4618,6 @@ def _inject_cfr_dashboard_css():
                 font-size: 10px !important;
                 white-space: nowrap;
             }
-
             table.cfr-region-table .cfr-principle-head,
             table.cfr-country-table .cfr-principle-head {
                 min-width: 38px;
@@ -5271,56 +4625,45 @@ def _inject_cfr_dashboard_css():
                 padding: 0 7px !important;
                 font-size: 10px;
             }
-
             .cfr-report-link {
                 min-width: 82px;
                 min-height: 29px;
                 padding: 0 9px;
                 font-size: 10px;
             }
-
             .cfr-country-table-panel {
                 margin-top: 12px;
             }
         }
-
         @media (max-width: 600px) {
             .cfr-page-title {
                 font-size: 25px;
             }
-
             .cfr-page-subtitle {
                 margin-bottom: 0;
                 font-size: 11.5px;
             }
-
             .cfr-kpi-grid {
                 grid-template-columns: 1fr;
             }
-
             .cfr-kpi-card:last-child {
                 grid-column: auto;
             }
-
             .cfr-kpi-card {
                 min-height: 84px;
             }
-
             .cfr-panel-title {
                 font-size: 14px;
             }
-
             .cfr-panel-note {
                 font-size: 10px;
                 line-height: 1.3;
             }
-
             table.cfr-region-table,
             table.cfr-country-table,
             table.cfr-table {
                 min-width: 660px !important;
             }
-
             /* Keep dashboard tabs usable without compressing labels. */
             div[data-testid="stTabs"] [data-baseweb="tab-list"] {
                 overflow-x: auto !important;
@@ -5329,7 +4672,6 @@ def _inject_cfr_dashboard_css():
                 scrollbar-width: thin;
                 -webkit-overflow-scrolling: touch;
             }
-
             div[data-testid="stTabs"] [data-baseweb="tab"] {
                 flex: 0 0 auto !important;
                 min-width: max-content !important;
@@ -5337,7 +4679,6 @@ def _inject_cfr_dashboard_css():
                 padding-left: 12px !important;
                 padding-right: 12px !important;
             }
-
             div[data-testid="stVerticalBlockBorderWrapper"]:has(
                 .cfr-chart-panel-marker
             ) .modebar-container {
@@ -5349,9 +4690,6 @@ def _inject_cfr_dashboard_css():
         """,
         unsafe_allow_html=True,
     )
-
-    
-
 # ------------------------------------------------------------
 # HTML HELPERS
 # ------------------------------------------------------------
@@ -5359,12 +4697,10 @@ def _safe_text(value):
     if value is None or pd.isna(value):
         return "—"
     return html.escape(str(value))
-
 def _format_score(value):
     if value is None or pd.isna(value):
         return "—"
     return f"{float(value):.1f}"
-
 def _principle_header_html(principle):
     background = CFR_PRINCIPLE_LIGHT_COLOURS[principle]
     return (
@@ -5373,8 +4709,6 @@ def _principle_header_html(principle):
         f'{principle}'
         f'</span>'
     )
-
-
 def _build_regional_table_html(regional_scores):
     """Build a compact regional table that fits its panel without scrolling."""
     if regional_scores is None or regional_scores.empty:
@@ -5383,9 +4717,7 @@ def _build_regional_table_html(regional_scores):
             'No regional scores are available for the selected data.'
             '</div>'
         )
-
     principle_columns = list(CFR_PRINCIPLES.values())
-
     header_cells = [
         '<th class="cfr-left">Region</th>',
         *[
@@ -5393,9 +4725,7 @@ def _build_regional_table_html(regional_scores):
             for principle in principle_columns
         ],
     ]
-
     body_rows = []
-
     for _, row in regional_scores.iterrows():
         region_label = _safe_text(row["region"])
         region_label = (
@@ -5407,7 +4737,6 @@ def _build_regional_table_html(regional_scores):
                 "Middle East and North Africa",
             )
         )
-
         cells = [
             f'<td class="cfr-left">{region_label}</td>'
         ]
@@ -5416,7 +4745,6 @@ def _build_regional_table_html(regional_scores):
             for principle in principle_columns
         )
         body_rows.append("<tr>" + "".join(cells) + "</tr>")
-
     return (
         '<div class="cfr-table-scroll cfr-region-scroll">'
         '<table class="cfr-table cfr-region-table">'
@@ -5429,26 +4757,18 @@ def _build_regional_table_html(regional_scores):
         '</table>'
         '</div>'
     )
-
-
 def _normalise_cfr_permalink(value):
     """Return a safe absolute CFR report URL or an empty string."""
     if value is None or pd.isna(value):
         return ""
-
     url = str(value).strip()
-
     if not url or url.lower() in {"nan", "none", "null"}:
         return ""
-
     if url.startswith("/"):
         url = f"https://eusee.hivos.org{url}"
     elif not url.lower().startswith(("http://", "https://")):
         url = f"https://{url}"
-
     return html.escape(url, quote=True)
-
-
 def _build_country_table_html(country_scores):
     if country_scores is None or country_scores.empty:
         return (
@@ -5456,9 +4776,7 @@ def _build_country_table_html(country_scores):
             'No country scores are available.'
             '</div>'
         )
-
     principle_columns = list(CFR_PRINCIPLES.values())
-
     header_cells = [
         '<th class="cfr-left">Country</th>',
         "<th>Year</th>",
@@ -5469,9 +4787,7 @@ def _build_country_table_html(country_scores):
         "<th>Last modified</th>",
         "<th>Report</th>",
     ]
-
     body_rows = []
-
     for _, row in country_scores.iterrows():
         last_modified = (
             row["Last Modified"].strftime("%b %Y")
@@ -5483,11 +4799,9 @@ def _build_country_table_html(country_scores):
             if pd.notna(row.get("CFR Year"))
             else "—"
         )
-
         report_url = _normalise_cfr_permalink(
             row.get("Permalink", "")
         )
-
         if report_url:
             report_html = (
                 '<a class="cfr-report-link" '
@@ -5503,24 +4817,19 @@ def _build_country_table_html(country_scores):
                 'Not available'
                 '</span>'
             )
-
         cells = [
             f'<td class="cfr-left">{_safe_text(row["Country"])}</td>',
             f"<td>{_safe_text(year_display)}</td>",
         ]
-
         cells.extend(
             f"<td>{_format_score(row[principle])}</td>"
             for principle in principle_columns
         )
-
         cells.append(
             f'<td class="cfr-date-cell">{_safe_text(last_modified)}</td>'
         )
         cells.append(f"<td>{report_html}</td>")
-
         body_rows.append("<tr>" + "".join(cells) + "</tr>")
-
     return (
         '<div class="cfr-table-scroll cfr-country-scroll">'
         '<table class="cfr-table cfr-country-table">'
@@ -5533,18 +4842,14 @@ def _build_country_table_html(country_scores):
         '</table>'
         '</div>'
     )
-
-
 def _render_cfr_kpis(country_count):
     """
     Render the three aligned CFR KPI cards.
-
     HTML is assembled without leading indentation because indented HTML
     can be interpreted by Markdown as a code block and displayed literally.
     """
     kpi_html = (
         '<div class="cfr-kpi-grid">'
-
         '<div class="cfr-kpi-card">'
         '<div class="cfr-kpi-icon">🌐</div>'
         '<div class="cfr-kpi-content">'
@@ -5552,7 +4857,6 @@ def _render_cfr_kpis(country_count):
         f'<div class="cfr-kpi-value">+80</div>'
         '</div>'
         '</div>'
-
         '<div class="cfr-kpi-card">'
         '<div class="cfr-kpi-icon">◎</div>'
         '<div class="cfr-kpi-content">'
@@ -5560,7 +4864,6 @@ def _render_cfr_kpis(country_count):
         '<div class="cfr-kpi-value">6</div>'
         '</div>'
         '</div>'
-
         '<div class="cfr-kpi-card">'
         '<div class="cfr-kpi-icon">📏</div>'
         '<div class="cfr-kpi-content">'
@@ -5571,23 +4874,18 @@ def _render_cfr_kpis(country_count):
         '</div>'
         '</div>'
         '</div>'
-
         '</div>'
     )
-
     st.markdown(
         kpi_html,
         unsafe_allow_html=True,
     )
-
-
 # ------------------------------------------------------------
 # SINGLE CFR GRAPH
 # ------------------------------------------------------------
 def _build_principle_score_matrix_html(chart_data):
     """Build the reference-style CFR principle score matrix."""
     principle_columns = list(CFR_PRINCIPLES.values())
-
     averages = {
         principle: (
             float(chart_data[principle].mean())
@@ -5596,7 +4894,6 @@ def _build_principle_score_matrix_html(chart_data):
         )
         for principle in principle_columns
     }
-
     header_html = (
         '<div class="cfr-principle-grid cfr-principle-header">'
         '<div class="cfr-principle-header-left">Principle</div>'
@@ -5613,14 +4910,11 @@ def _build_principle_score_matrix_html(chart_data):
         '<div class="cfr-score-header">Mean score</div>'
         '</div>'
     )
-
     rows = []
-
     for principle in principle_columns:
         score = averages[principle]
         colour = CFR_PRINCIPLE_COLOURS[principle]
         principle_name = CFR_PRINCIPLE_NAMES[principle]
-
         if pd.notna(score):
             clipped_score = min(
                 max(float(score), CFR_SCORE_MIN),
@@ -5635,7 +4929,6 @@ def _build_principle_score_matrix_html(chart_data):
         else:
             position = 0
             score_text = "—"
-
         rows.append(
             '<div class="cfr-principle-grid cfr-principle-row">'
             '<div class="cfr-principle-label">'
@@ -5654,24 +4947,19 @@ def _build_principle_score_matrix_html(chart_data):
             f'<div class="cfr-score-value">{score_text}</div>'
             '</div>'
         )
-
     return (
         '<div class="cfr-principle-matrix">'
         + header_html
         + "".join(rows)
         + '</div>'
     )
-
-
 def _build_aggregated_cfr_figure(chart_data):
     """
     Build a compact horizontal CFR score chart.
-
     The principle names are rendered as aligned y-axis labels, while the
     original principle colours remain on the score lines and markers.
     """
     principle_columns = list(CFR_PRINCIPLES.values())
-
     averages = {
         principle: (
             float(chart_data[principle].mean())
@@ -5680,17 +4968,13 @@ def _build_aggregated_cfr_figure(chart_data):
         )
         for principle in principle_columns
     }
-
     # Plotly displays the final category at the top, so reverse the data.
     display_principles = list(reversed(principle_columns))
     y_positions = list(range(len(display_principles)))
-
     figure = go.Figure()
-
     for y_position, principle in zip(y_positions, display_principles):
         score = averages[principle]
         colour = CFR_PRINCIPLE_COLOURS[principle]
-
         # Neutral full scoring scale.
         figure.add_trace(
             go.Scatter(
@@ -5702,13 +4986,11 @@ def _build_aggregated_cfr_figure(chart_data):
                 showlegend=False,
             )
         )
-
         if pd.notna(score):
             clipped_score = min(
                 max(float(score), CFR_SCORE_MIN),
                 CFR_SCORE_MAX,
             )
-
             # Coloured achieved score.
             figure.add_trace(
                 go.Scatter(
@@ -5720,7 +5002,6 @@ def _build_aggregated_cfr_figure(chart_data):
                     showlegend=False,
                 )
             )
-
             # Score marker.
             figure.add_trace(
                 go.Scatter(
@@ -5745,7 +5026,6 @@ def _build_aggregated_cfr_figure(chart_data):
                     showlegend=False,
                 )
             )
-
             figure.add_annotation(
                 x=5.18,
                 y=y_position,
@@ -5759,7 +5039,6 @@ def _build_aggregated_cfr_figure(chart_data):
                     color="#4020DD",
                 ),
             )
-
     tick_labels = [
         (
             f"<b>{principle}</b>  "
@@ -5767,7 +5046,6 @@ def _build_aggregated_cfr_figure(chart_data):
         )
         for principle in display_principles
     ]
-
     figure.update_layout(
         height=390,
         margin=dict(l=205, r=44, t=54, b=34),
@@ -5814,7 +5092,6 @@ def _build_aggregated_cfr_figure(chart_data):
             fixedrange=True,
         ),
     )
-
     figure.add_annotation(
         x=1,
         y=1.12,
@@ -5829,7 +5106,6 @@ def _build_aggregated_cfr_figure(chart_data):
             color=CFR_MUTED,
         ),
     )
-
     figure.add_annotation(
         x=5,
         y=1.12,
@@ -5844,7 +5120,6 @@ def _build_aggregated_cfr_figure(chart_data):
             color=CFR_MUTED,
         ),
     )
-
     figure.add_annotation(
         x=5.18,
         y=1.12,
@@ -5859,15 +5134,10 @@ def _build_aggregated_cfr_figure(chart_data):
             color=CFR_MUTED,
         ),
     )
-
     return figure
-
-
 def _build_cfr_over_time_figure(data):
     """Build annual CFR principle trends with shared-score hover details."""
-
     import plotly.graph_objects as go
-
     if data.empty:
         fig = go.Figure()
         fig.update_layout(
@@ -5875,9 +5145,7 @@ def _build_cfr_over_time_figure(data):
             margin=dict(l=20, r=20, t=20, b=20),
         )
         return fig
-
     principle_columns = list(CFR_PRINCIPLES.values())
-
     # Ensure year is numeric.
     trend_data = data.copy()
     trend_data["CFR Year"] = pd.to_numeric(
@@ -5885,7 +5153,6 @@ def _build_cfr_over_time_figure(data):
         errors="coerce",
     )
     trend_data = trend_data.dropna(subset=["CFR Year"])
-
     if trend_data.empty:
         fig = go.Figure()
         fig.update_layout(
@@ -5893,7 +5160,6 @@ def _build_cfr_over_time_figure(data):
             margin=dict(l=20, r=20, t=20, b=20),
         )
         return fig
-
     # Annual mean score for each principle.
     annual_scores = (
         trend_data
@@ -5902,7 +5168,6 @@ def _build_cfr_over_time_figure(data):
         .reset_index()
         .sort_values("CFR Year")
     )
-
     # Build hover details using the displayed score (2 decimal places).
     # Thus, principles whose values round to the same displayed score are
     # listed together for that year, even if their unrounded means differ
@@ -5911,19 +5176,15 @@ def _build_cfr_over_time_figure(data):
     for _, row in annual_scores.iterrows():
         year = row["CFR Year"]
         score_groups = {}
-
         for principle in principle_columns:
             score = row[principle]
             if pd.isna(score):
                 continue
             displayed_score = f"{float(score):.2f}"
             score_groups.setdefault(displayed_score, []).append(principle)
-
         for displayed_score, principles in score_groups.items():
             shared_score_labels[(year, displayed_score)] = ", ".join(principles)
-
     fig = go.Figure()
-
     for principle in principle_columns:
         hover_principles = []
         for _, row in annual_scores.iterrows():
@@ -5931,22 +5192,18 @@ def _build_cfr_over_time_figure(data):
             if pd.isna(score):
                 hover_principles.append("Not available")
                 continue
-
             displayed_score = f"{float(score):.2f}"
             matching_principles = shared_score_labels.get(
                 (row["CFR Year"], displayed_score),
                 principle,
             ).split(", ")
-
             if len(matching_principles) == 1:
                 hover_label = matching_principles[0]
             else:
                 hover_label = "<br>".join(
                     f"• {name}" for name in matching_principles
                 )
-
             hover_principles.append(hover_label)
-
         fig.add_trace(
             go.Scatter(
                 x=annual_scores["CFR Year"],
@@ -5971,12 +5228,10 @@ def _build_cfr_over_time_figure(data):
                 ),
             )
         )
-
     # Show only years represented in the annual dataset.
     available_years = sorted(
         annual_scores["CFR Year"].dropna().unique().tolist()
     )
-
     fig.update_xaxes(
         title_text="Year",
         type="linear",
@@ -5986,7 +5241,6 @@ def _build_cfr_over_time_figure(data):
         showgrid=True,
         zeroline=False,
     )
-
     fig.update_yaxes(
         title_text="Mean CFR score",
         range=[0, CFR_SCORE_MAX],
@@ -5995,7 +5249,6 @@ def _build_cfr_over_time_figure(data):
         showgrid=True,
         zeroline=False,
     )
-
     fig.update_layout(
         height=390,
         margin=dict(l=55, r=20, t=20, b=55),
@@ -6009,17 +5262,13 @@ def _build_cfr_over_time_figure(data):
         ),
         template="plotly_white",
     )
-
     return fig
-
 # ------------------------------------------------------------
 # CFR PAGE
 # ------------------------------------------------------------
-
 def render_cfr_matrix_zoom_controls():
     """Add accessible zoom controls for the aggregated CFR principle matrix."""
     components.html(
-        
         r"""
         <script>
         (function () {
@@ -6029,16 +5278,13 @@ def render_cfr_matrix_zoom_controls():
             const SCALE_MIN = 0.80;
             const SCALE_MAX = 1.40;
             const SCALE_STEP = 0.10;
-
             function getPanel() {
                 const marker = doc.querySelector(".cfr-chart-panel-marker");
                 return marker ? marker.closest('[data-testid="stVerticalBlockBorderWrapper"]') : null;
             }
-
             function getMatrix(panel) {
                 return panel ? panel.querySelector(".cfr-principle-matrix") : null;
             }
-
             function ensureStyle() {
                 if (doc.getElementById(STYLE_ID)) return;
                 const style = doc.createElement("style");
@@ -6088,16 +5334,13 @@ def render_cfr_matrix_zoom_controls():
                 `;
                 doc.head.appendChild(style);
             }
-
             function install() {
                 const panel = getPanel();
                 const matrix = getMatrix(panel);
                 if (!panel || !matrix) return false;
-
                 ensureStyle();
                 const old = doc.getElementById(ROOT_ID);
                 if (old) old.remove();
-
                 const controls = doc.createElement("div");
                 controls.id = ROOT_ID;
                 controls.setAttribute("role", "group");
@@ -6109,7 +5352,6 @@ def render_cfr_matrix_zoom_controls():
                     <button type="button" data-action="reset" aria-label="Reset zoom" title="Reset zoom">Reset</button>
                 `;
                 matrix.parentNode.insertBefore(controls, matrix);
-
                 let scale = 1;
                 const value = controls.querySelector(".cfr-zoom-value");
                 function applyScale(next) {
@@ -6129,7 +5371,6 @@ def render_cfr_matrix_zoom_controls():
                 applyScale(1);
                 return true;
             }
-
             let attempts = 0;
             const timer = window.setInterval(function () {
                 attempts += 1;
@@ -6141,21 +5382,17 @@ def render_cfr_matrix_zoom_controls():
         height=0,
         width=0,
     )
-
 def _extract_cfr_filename_date(source_path):
     """Extract the reporting/update date from a CFR_Export_YYYY_MM_DD.csv filename."""
     if source_path is None:
         return None
-
     match = re.match(
         r"^CFR_Export_(\d{4})_(\d{2})_(\d{2})\.csv$",
         Path(source_path).name,
         flags=re.IGNORECASE,
     )
-
     if not match:
         return None
-
     try:
         return datetime(
             int(match.group(1)),
@@ -6164,13 +5401,9 @@ def _extract_cfr_filename_date(source_path):
         )
     except ValueError:
         return None
-
-
 def render_cfr_analysis():
     _inject_cfr_dashboard_css()
-
     sources = _find_cfr_sources()
-
     if not sources:
         st.warning(
             "No CFR export files were found. Add files matching "
@@ -6178,55 +5411,42 @@ def render_cfr_analysis():
             "or configure `EUSEE_CFR_CSV`."
         )
         return
-
     # The master dataset is refreshed automatically whenever a source export
     # is added, removed, or modified. No manual refresh control is required.
-  
     try:
         with st.spinner("Checking CFR exports and updating the master dataset if needed..."):
             cfr = _load_cfr_master_dataset(sources)
     except Exception as exc:
         st.error(f"Could not build or load the CFR master dataset: {exc}")
         return
-
     refresh_stats = cfr.attrs.get("master_refresh_stats", {})
-  
-  
     metadata_error = cfr.attrs.get("metadata_error", "")
     if metadata_error:
         st.warning(metadata_error)
-
     principle_columns = list(CFR_PRINCIPLES.values())
-
     # Notify administrators when the export is inconsistent with the
     # requested 1–5 scoring scale, but do not silently alter the data.
     score_values = cfr[principle_columns].stack().dropna()
-
     if not score_values.empty:
         below_scale = bool((score_values < CFR_SCORE_MIN).any())
         above_scale = bool((score_values > CFR_SCORE_MAX).any())
-
         if below_scale or above_scale:
             st.warning(
                 "Some CFR values fall outside the configured 1–5 scale. "
                 "The graph is displayed on the requested 1–5 axis; check "
                 "the CFR export before publication."
             )
-
     available_years = sorted(
         cfr["CFR Year"].dropna().astype(int).unique().tolist(),
         reverse=True,
     )
     year_options = ["All years", *available_years]
-
     country_count = int(cfr["Country"].nunique())
     _render_cfr_kpis(country_count)
-
     chart_column, region_column = st.columns(
         [1.00, 1.00],
         gap="medium",
     )
-
     # --------------------------------------------------------
     # LEFT: TABBED AGGREGATED + OVER-TIME CFR CHARTS
     # --------------------------------------------------------
@@ -6237,14 +5457,12 @@ def render_cfr_analysis():
                 '<span class="cfr-chart-panel-marker"></span>',
                 unsafe_allow_html=True,
             )
-
             aggregated_tab, over_time_tab = st.tabs(
                 [
                     "Aggregated CFR scores by principle",
                     "Aggregated CFR scores over time",
                 ]
             )
-
             with aggregated_tab:
                 st.markdown(
                     """
@@ -6259,12 +5477,10 @@ def render_cfr_analysis():
                     """,
                     unsafe_allow_html=True,
                 )
-
                 country_selector_col, year_selector_col = st.columns(
                     [1.45, 0.85],
                     gap="small",
                 )
-
                 with country_selector_col:
                     st.markdown(
                         '<div class="cfr-chart-panel-selector-label">'
@@ -6287,7 +5503,6 @@ def render_cfr_analysis():
                         key="cfr_country_selector",
                         label_visibility="collapsed",
                     )
-
                 with year_selector_col:
                     st.markdown(
                         '<div class="cfr-chart-panel-selector-label">'
@@ -6302,25 +5517,20 @@ def render_cfr_analysis():
                         key="cfr_year_selector",
                         label_visibility="collapsed",
                     )
-
                 chart_data = cfr.copy()
-
                 if selected_country != "All countries":
                     chart_data = chart_data[
                         chart_data["Country"].eq(selected_country)
                     ]
-
                 if selected_year != "All years":
                     chart_data = chart_data[
                         chart_data["CFR Year"].eq(int(selected_year))
                     ]
-
                 render_cfr_matrix_zoom_controls()
                 st.markdown(
                     _build_principle_score_matrix_html(chart_data),
                     unsafe_allow_html=True,
                 )
-
             with over_time_tab:
                 st.markdown(
                     """
@@ -6335,7 +5545,6 @@ def render_cfr_analysis():
                     """,
                     unsafe_allow_html=True,
                 )
-
                 st.markdown(
                     '<div class="cfr-chart-panel-selector-label">'
                     'Select country'
@@ -6357,13 +5566,11 @@ def render_cfr_analysis():
                     key="cfr_time_country_selector",
                     label_visibility="collapsed",
                 )
-
                 time_data = (
                     cfr
                     if time_country == "All countries"
                     else cfr[cfr["Country"].eq(time_country)]
                 )
-
                 st.plotly_chart(
                     _build_cfr_over_time_figure(time_data),
                     use_container_width=True,
@@ -6373,7 +5580,6 @@ def render_cfr_analysis():
                     },
                     key="cfr_principles_over_time_chart",
                 )
-
     # --------------------------------------------------------
     # RIGHT: REGIONAL TABLE + YEAR SELECTOR
     # --------------------------------------------------------
@@ -6383,13 +5589,11 @@ def render_cfr_analysis():
                 '<span class="cfr-region-panel-marker"></span>',
                 unsafe_allow_html=True,
             )
-
             regional_header_col, regional_selector_col = st.columns(
                 [1.85, 0.75],
                 gap="medium",
                 vertical_alignment="bottom",
             )
-
             with regional_header_col:
                 st.markdown(
                     """
@@ -6404,7 +5608,6 @@ def render_cfr_analysis():
                     """,
                     unsafe_allow_html=True,
                 )
-
             with regional_selector_col:
                 st.markdown(
                     '<div class="cfr-chart-panel-selector-label">'
@@ -6419,13 +5622,11 @@ def render_cfr_analysis():
                     key="cfr_regional_year_selector",
                     label_visibility="collapsed",
                 )
-
             regional_data = cfr.copy()
             if regional_year != "All years":
                 regional_data = regional_data[
                     regional_data["CFR Year"].eq(int(regional_year))
                 ]
-
             regional_scores = (
                 regional_data.groupby(
                     "region",
@@ -6434,13 +5635,11 @@ def render_cfr_analysis():
                 .mean()
                 .reset_index()
             )
-
             regional_scores["region"] = (
                 regional_scores["region"]
                 .fillna("Unknown")
                 .astype(str)
             )
-
             regional_scores["_region_order"] = (
                 regional_scores["region"]
                 .apply(
@@ -6451,7 +5650,6 @@ def render_cfr_analysis():
                     )
                 )
             )
-
             regional_scores = (
                 regional_scores.sort_values(
                     ["_region_order", "region"],
@@ -6460,12 +5658,10 @@ def render_cfr_analysis():
                 .drop(columns=["_region_order"])
                 .reset_index(drop=True)
             )
-
             st.markdown(
                 _build_regional_table_html(regional_scores),
                 unsafe_allow_html=True,
             )
-
     # --------------------------------------------------------
     # BOTTOM: COUNTRY-YEAR TABLE
     # --------------------------------------------------------
@@ -6492,7 +5688,6 @@ def render_cfr_analysis():
         )
         .reset_index(drop=True)
     )
-
     st.markdown(
         f"""
         <div class="cfr-panel cfr-country-table-panel">
@@ -6508,38 +5703,27 @@ def render_cfr_analysis():
         """,
         unsafe_allow_html=True,
     )
-
-
 # ---------------- MAIN TABS - PLACED IMMEDIATELY AFTER SUBTITLE ----------------
 # This removes the visible blank space between the dashboard subtitle and the tabs.
 #tab_map disabled
-
 tab_overview = tab_negative = tab_map = tab_cfr = tab_manual = None
-
 _dashboard_tab_specs = []
-
 if has_permission("view_overview"):
     _dashboard_tab_specs.append(("overview", "Alert Overview"))
-
 # CFR Score is placed immediately after Overview and before Negative Alerts Analysis.
 # It follows the same dashboard-access permission as Overview so the existing
 # authz/admin files do not need to change for this update.
 if has_permission("view_overview"):
     _dashboard_tab_specs.append(("cfr", "Country Focus Report (CFR) Scores"))
-
 if has_permission("view_negative_alerts"):
     _dashboard_tab_specs.append(("negative", "Negative Alerts Analysis"))
-
 if has_permission("view_maps"):
     _dashboard_tab_specs.append(("map", "Visualization Map"))
-
 if has_permission("view_user_manual"):
     _dashboard_tab_specs.append(("manual", "User Manual"))
-
 if _dashboard_tab_specs:
     _dashboard_tabs = st.tabs([label for _, label in _dashboard_tab_specs])
     _dashboard_tab_lookup = {tab_id: tab for (tab_id, _), tab in zip(_dashboard_tab_specs, _dashboard_tabs)}
-
     tab_overview = _dashboard_tab_lookup.get("overview")
     tab_negative = _dashboard_tab_lookup.get("negative")
     tab_map = _dashboard_tab_lookup.get("map")
@@ -6548,7 +5732,6 @@ if _dashboard_tab_specs:
 else:
     st.error("No dashboard tabs are enabled for your role. Please contact the dashboard administrator.")
     st.stop()
-
 ###"https://forms.gle/XGbyegQ16LFPeckt7"
 # ---------------- COLLAPSED RESPONSIVE FLOATING FEEDBACK OVERLAY ----------------
 def render_top_feedback_bar():
@@ -6556,7 +5739,6 @@ def render_top_feedback_bar():
     feedback_url = (        
         "https://forms.cloud.microsoft/pages/responsepage.aspx?id=aFcOUAlSoUeqnjS7rLiI3qySeSQVs0tBnRQzl3ZqVUtUMUNMWUFVRDBTMU5EQUJHVVVUWUJHODNKSC4u&route=shorturl"
     )
-
     components.html(
         f"""
         <script>
@@ -6564,12 +5746,10 @@ def render_top_feedback_bar():
             const doc = window.parent.document;
             const ROOT_ID = "eusee-feedback-floating-root";
             const STYLE_ID = "eusee-feedback-floating-style";
-
             const existingRoot = doc.getElementById(ROOT_ID);
             if (existingRoot) existingRoot.remove();
             const existingStyle = doc.getElementById(STYLE_ID);
             if (existingStyle) existingStyle.remove();
-
             const style = doc.createElement("style");
             style.id = STYLE_ID;
             style.textContent = `
@@ -6623,7 +5803,6 @@ def render_top_feedback_bar():
                 }}
             `;
             doc.head.appendChild(style);
-
             const root = doc.createElement("div");
             root.id = ROOT_ID;
             root.innerHTML = `
@@ -6641,13 +5820,10 @@ def render_top_feedback_bar():
         height=0,
         width=0,
     )
-
-
 render_top_feedback_bar()  # One click opens the feedback form directly.
 # ---------------- TAB 2: Negative Events ----------------
 # Filter negative alerts
 reactive_df = filtered_global[filtered_global['alert-impact'] == "Negative"].copy()
-
 # Ensure all required columns exist
 required_columns = [
     'Actor of repression',
@@ -6657,25 +5833,21 @@ required_columns = [
     'alert-type',
     'enabling-principle'
 ]
-
 for col in required_columns:
     if col not in reactive_df.columns:
         reactive_df[col] = np.nan
         st.warning(f"Column '{col}' was missing and has been added as empty.")
-
 # ---------------- LABEL WRAPPING ----------------
 def wrap_label_by_words(label, words_per_line=4):
     words = str(label).split()
     lines = [" ".join(words[i:i+words_per_line]) for i in range(0, len(words), words_per_line)]
     return "<br>".join(lines)
-
 def info_tooltip(message: str) -> str:
     """
     Returns a question mark HTML with tooltip.
     Use with st.markdown(..., unsafe_allow_html=True)
     """
     return f'<span style="font-weight:bold; cursor: help; color: #660094;" title="{message}">❓</span>'
-
 # ---------------- RESPONSIVE SUMMARY CARDS ----------------
 def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="summary"):
     """
@@ -6690,14 +5862,11 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
     positive = int((df['alert-impact'] == "Positive").sum()) if not df.empty else 0
     context = int((df['alert-impact'] == "Context to watch").sum()) if not df.empty else 0
     total_np = negative + positive + context
-
     neg_pct = round((negative / total_np) * 100, 1) if total_np else 0
     pos_pct = round((positive / total_np) * 100, 1) if total_np else 0
     context_pct = round((context / total_np) * 100, 1) if total_np else 0
-
     neg_stop = neg_pct
     pos_stop = neg_pct + pos_pct
-
     if total_np:
         donut_gradient = (
             f"conic-gradient(#FFDB58 0% {neg_stop}%, "
@@ -6706,7 +5875,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         )
     else:
         donut_gradient = "conic-gradient(#E5E7EB 0% 100%)"
-
     st.markdown("""
     <style>
     /* ---------------- CLEAN PROFESSIONAL KPI SUMMARY CARDS ---------------- */
@@ -6730,7 +5898,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         position: relative;
         transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
     }
-
     /* Remove only the old top color strip; keep the card background shading. */
     .eusee-kpi-card::before {
         display: none !important;
@@ -6738,13 +5905,11 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         background: transparent !important;
         height: 0 !important;
     }
-
     .eusee-kpi-card:hover {
         transform: translateY(-2px);
         box-shadow: 0 15px 32px rgba(17, 24, 39, 0.090), inset 0 1px 0 rgba(255,255,255,0.95);
         border-color: rgba(102, 0, 148, 0.180);
     }
-
     .eusee-kpi-top {
         display: flex;
         align-items: center;
@@ -6752,7 +5917,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         gap: 8px;
         margin-top: 0;
     }
-
     .eusee-kpi-eyebrow {
         color: #667085;
         font-size: 9px;
@@ -6762,7 +5926,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         line-height: 1;
         margin-bottom: 4px;
     }
-
     .eusee-kpi-title {
         color: #23152F;
         font-size: 12.5px;
@@ -6770,7 +5933,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         line-height: 1.08;
         letter-spacing: -.01em;
     }
-
     /* Match the CFR summary-card icon treatment. */
     .eusee-kpi-icon {
         width: 56px;
@@ -6789,7 +5951,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         box-shadow: none;
         flex: 0 0 56px;
     }
-
     .eusee-kpi-value {
         font-size: 36px;
         line-height: .92;
@@ -6798,7 +5959,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         letter-spacing: -0.045em;
         font-family: "Anek Devanagari", Arial, sans-serif;
     }
-
     .eusee-kpi-note {
         color: #667085;
         font-size: 10.5px;
@@ -6807,7 +5967,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         margin-top: 6px;
         white-space: normal;
     }
-
     .eusee-microline {
         height: 3px;
         width: 46px;
@@ -6816,7 +5975,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         opacity: 1;
         margin-top: 9px;
     }
-
     .eusee-donut-layout {
         display: grid;
         grid-template-columns: 76px 1fr;
@@ -6824,7 +5982,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         gap: 9px;
         margin-top: 4px;
     }
-
     .eusee-donut {
         width: 72px;
         height: 72px;
@@ -6833,7 +5990,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         background: var(--donut-gradient);
         box-shadow: inset 0 0 0 1px rgba(255,255,255,.95), 0 6px 14px rgba(17,24,39,.10);
     }
-
     .eusee-donut::before {
         content: "";
         position: absolute;
@@ -6842,7 +5998,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         background: #F8FAFC;
         z-index: -1;
     }
-
     .eusee-donut::after {
         content: "";
         position: absolute;
@@ -6851,7 +6006,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         background: #FFFFFF;
         box-shadow: inset 0 0 0 1px #E6E8EF;
     }
-
     .eusee-donut-center {
         position: absolute;
         inset: 0;
@@ -6866,12 +6020,10 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         pointer-events: none;
         font-family: "Anek Devanagari", Arial, sans-serif;
     }
-
     .eusee-donut-center .num {
         font-size: 14px;
         letter-spacing: -.03em;
     }
-
     .eusee-donut-center .lab {
         font-size: 7.8px;
         color: #667085;
@@ -6879,13 +6031,11 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         font-family: "Anek Devanagari", Arial, sans-serif;
         font-weight: 800;
     }
-
     .eusee-breakdown-list {
         display: flex;
         flex-direction: column;
         gap: 5px;
     }
-
     .eusee-breakdown-row {
         display: grid;
         grid-template-columns: 10px minmax(48px, 1fr) 42px 42px;
@@ -6898,12 +6048,10 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         box-shadow: none;
         line-height: 1;
     }
-
     .eusee-breakdown-row:hover {
         background: #F9FAFB;
         border-color: #E6E8EF;
     }
-
     .eusee-breakdown-label {
         color: #344054;
         font-size: 9.8px;
@@ -6912,7 +6060,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         text-overflow: ellipsis;
         white-space: nowrap;
     }
-
     .eusee-breakdown-pct {
         color: #101828;
         font-size: 10.4px;
@@ -6921,7 +6068,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         font-family: "Anek Devanagari", Arial, sans-serif;
         letter-spacing: -.035em;
     }
-
     .eusee-breakdown-count {
         color: #667085;
         font-size: 9.5px;
@@ -6929,7 +6075,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         text-align: right;
         white-space: nowrap;
     }
-
     .eusee-dot {
         width: 8px;
         height: 8px;
@@ -6938,7 +6083,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         display: inline-block;
         box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 1px 3px rgba(17,24,39,.14);
     }
-
     .eusee-breakdown-bar {
         grid-column: 2 / 5;
         height: 3px;
@@ -6947,7 +6091,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         overflow: hidden;
         margin-top: -1px;
     }
-
     .eusee-breakdown-fill {
         height: 100%;
         border-radius: 999px;
@@ -6955,7 +6098,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         background: var(--bar-color);
         opacity: .82;
     }
-
     .eusee-tooltip {
         position: relative;
         display: inline-flex;
@@ -6976,7 +6118,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         box-shadow: 0 2px 7px rgba(16,24,40,.08);
         vertical-align: middle;
     }
-
     .eusee-tooltip::after {
         content: attr(data-tooltip);
         position: absolute;
@@ -7004,7 +6145,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         z-index: 999999;
         transition: opacity .16s ease, transform .16s ease, visibility .16s ease;
     }
-
     .eusee-tooltip::before {
         content: "";
         position: absolute;
@@ -7020,7 +6160,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         z-index: 999999;
         transition: opacity .16s ease, visibility .16s ease;
     }
-
     .eusee-tooltip:hover::after,
     .eusee-tooltip:focus::after,
     .eusee-tooltip:hover::before,
@@ -7029,7 +6168,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
         visibility: visible;
         transform: translateX(-50%) translateY(0);
     }
-
     @media (max-width: 700px) {
         .eusee-tooltip::after {
             left: auto;
@@ -7044,9 +6182,7 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
     }
     </style>
     """, unsafe_allow_html=True)
-
     col1, col2, col3 = st.columns(3)
-
     countries_value = monitored_countries_display_value(total_countries)
     countries_size = "38px" if can_view_monitored_countries_value() else "18px" 
     with col1:
@@ -7059,10 +6195,8 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
                 </div>
                 <div class="eusee-kpi-value" style="color:#008CAA;font-size:36px;">{countries_value}</div><div class="eusee-microline" style="color:#008CAA;"></div>
             </div>
-            
         </div>
         """, unsafe_allow_html=True)
-
     with col2:
         st.markdown(f"""
         <div class="eusee-kpi-card">
@@ -7075,7 +6209,6 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
             </div>
         </div>
         """, unsafe_allow_html=True)
-
     with col3:
         st.markdown(f"""
         <div class="eusee-kpi-card">
@@ -7115,44 +6248,32 @@ def render_summary_cards(df, base_bar_height=25, show_breakdown=True, card_key="
                 </div>
             </div>
         </div>
-
         """, unsafe_allow_html=True)
-
-
 def _top_split_item_for_negative_card(df, col):
     """Return the most frequent category, respecting protected comma labels."""
     if df is None or df.empty or col not in df.columns:
         return "Not available", 0
-
     values = df[col].dropna().apply(split_category_values).explode()
     values = values.dropna().astype(str).str.strip()
     values = values[values.ne("") & ~values.str.lower().isin(["nan", "none", "null"])]
-
     if values.empty:
         return "Not available", 0
-
     counts = values.value_counts()
     return str(counts.index[0]), int(counts.iloc[0])
-
-
 def _compact_text_for_card(value, max_len=42):
     value = str(value or "Not available").strip()
     return value if len(value) <= max_len else value[: max_len - 1].rstrip() + "…"
-
 def render_negative_alerts_intelligence_cards(negative_df, all_filtered_df=None, card_key="negative_intelligence"):
     """Render a Negative Alerts-specific KPI/intelligence row.
-
     This replaces the generic Negative/Positive/Context donut in the Negative Alerts tab,
     where all records are already negative and a composition donut adds limited value.
     """
     negative_total = len(negative_df) if negative_df is not None else 0
     all_total = len(all_filtered_df) if all_filtered_df is not None and not all_filtered_df.empty else negative_total
     negative_share = round((negative_total / all_total) * 100, 1) if all_total else 0
-
     top_actor, top_actor_count = _top_split_item_for_negative_card(negative_df, "Actor of repression")
     top_mechanism, top_mechanism_count = _top_split_item_for_negative_card(negative_df, "Mechanism of repression")
     top_subject, top_subject_count = _top_split_item_for_negative_card(negative_df, "Subject of repression")
-
     top_country = "Not available"
     top_country_count = 0
     monitored_countries = 0
@@ -7163,11 +6284,9 @@ def render_negative_alerts_intelligence_cards(negative_df, all_filtered_df=None,
         if not country_counts.empty:
             top_country = str(country_counts.index[0])
             top_country_count = int(country_counts.iloc[0])
-
     actor_pct = round((top_actor_count / negative_total) * 100, 1) if negative_total else 0
     mech_pct = round((top_mechanism_count / negative_total) * 100, 1) if negative_total else 0
     subject_pct = round((top_subject_count / negative_total) * 100, 1) if negative_total else 0
-
     st.markdown("""
     <style>
     .negintel-card {
@@ -7274,9 +6393,7 @@ def render_negative_alerts_intelligence_cards(negative_df, all_filtered_df=None,
     .negintel-compact-line strong { color:#2D0055; font-weight:950; }
     </style>
     """, unsafe_allow_html=True)
-
     c1, c2, c3 = st.columns(3)
-
     with c1:
         countries_value = monitored_countries_display_value(monitored_countries)
         countries_size = "34px" if can_view_monitored_countries_value() else "18px" 
@@ -7291,7 +6408,6 @@ def render_negative_alerts_intelligence_cards(negative_df, all_filtered_df=None,
             </div>
         </div>
         """, unsafe_allow_html=True)
-
     with c2:
         st.markdown(f"""
         <div class="negintel-card">
@@ -7304,8 +6420,6 @@ def render_negative_alerts_intelligence_cards(negative_df, all_filtered_df=None,
             </div>
         </div>
         """, unsafe_allow_html=True)
-
-
     with c3:
         st.markdown(f"""
         <div class="negintel-card">
@@ -7320,8 +6434,6 @@ def render_negative_alerts_intelligence_cards(negative_df, all_filtered_df=None,
             </div>
         </div>
         """, unsafe_allow_html=True)
-
-
 def normalize_label(label: str) -> str:
     """
     Capitalize first character only, lowercase remaining characters.
@@ -7333,13 +6445,11 @@ def normalize_label(label: str) -> str:
     if len(label) == 0:
         return ""
     return label[0].upper() + label[1:].lower()
-
 def wrap_label_by_words(label, words_per_line=3):
     """Wrap long labels for better display"""
     words = label.split()
     lines = [' '.join(words[i:i+words_per_line]) for i in range(0, len(words), words_per_line)]
     return '<br>'.join(lines)
-
 def safe_wrap_label(label, axis="y", words_per_line=4):
     """
     Wrap labels ONLY for y-axis.
@@ -7348,8 +6458,6 @@ def safe_wrap_label(label, axis="y", words_per_line=4):
     if axis == "x":
         return normalize_label(label)
     return wrap_label_by_words(normalize_label(label), words_per_line)
-
-
 # ---------------- PROFESSIONAL CHART UX THEME ----------------
 CHART_COLORS = {
     "Positive": "#660094",
@@ -7358,14 +6466,11 @@ CHART_COLORS = {
     "Context to watch": "#008CAA",
     "Default": "#FFDB58",
 }
-
 CHART_FONT = PLOTLY_FONT_FAMILY
 CHART_TITLE_COLOR = "#2D0055"
 CHART_TEXT_COLOR = "#263238"
 CHART_GRID_COLOR = "#EEF1F6"
 CHART_AXIS_COLOR = "#D8DEE9"
-
-
 DEFAULT_PLOTLY_CONFIG = {
     "displayModeBar": "hover",
     "scrollZoom": False,
@@ -7381,15 +6486,11 @@ DEFAULT_PLOTLY_CONFIG = {
         "hoverCompareCartesian",
     ],
 }
-
-
 def apply_classic_chart_theme(fig, title=None, height=None, horizontal=False, showlegend=True):
     """Apply the unified EUSEE premium chart style without changing chart data."""
     if fig is None:
         return fig
-
     current_title = title if title is not None else (fig.layout.title.text or "")
-
     fig.update_layout(
         template="plotly_white",
         height=height,
@@ -7455,7 +6556,6 @@ def apply_classic_chart_theme(fig, title=None, height=None, horizontal=False, sh
         uniformtext_minsize=9,
         uniformtext_mode="hide",
     )
-
     fig.update_xaxes(
         title=None,
         showgrid=True,
@@ -7475,7 +6575,6 @@ def apply_classic_chart_theme(fig, title=None, height=None, horizontal=False, sh
         automargin=True,
         title_standoff=10,
     )
-
     fig.update_yaxes(
         title=None,
         showgrid=False if horizontal else True,
@@ -7495,11 +6594,9 @@ def apply_classic_chart_theme(fig, title=None, height=None, horizontal=False, sh
         automargin=True,
         title_standoff=10,
     )
-
     # Apply consistent trace polish while preserving all existing values and colors.
     for trace in fig.data:
         trace_type = getattr(trace, "type", "")
-
         if trace_type == "bar":
             try:
                 trace.update(
@@ -7516,7 +6613,6 @@ def apply_classic_chart_theme(fig, title=None, height=None, horizontal=False, sh
                     opacity=0.98,
                     cliponaxis=False,
                 )
-
         elif trace_type in {"scatter", "scattergl"}:
             mode = str(getattr(trace, "mode", "") or "")
             update_args = dict(
@@ -7532,7 +6628,6 @@ def apply_classic_chart_theme(fig, title=None, height=None, horizontal=False, sh
                 trace.update(**update_args)
             except Exception:
                 pass
-
         elif trace_type == "pie":
             try:
                 trace.update(
@@ -7550,7 +6645,6 @@ def apply_classic_chart_theme(fig, title=None, height=None, horizontal=False, sh
                 )
             except Exception:
                 pass
-
         elif trace_type == "heatmap":
             try:
                 trace.update(
@@ -7561,9 +6655,7 @@ def apply_classic_chart_theme(fig, title=None, height=None, horizontal=False, sh
                 )
             except Exception:
                 pass
-
     return fig
-
 def render_chart_shell():
     """Apply the premium EUSEE card treatment to every Plotly chart."""
     st.markdown(
@@ -7587,8 +6679,6 @@ def render_chart_shell():
                 transform .20s ease,
                 border-color .20s ease;
         }
-
-
         div[data-testid="stPlotlyChart"]:hover {
             transform: translateY(-2px);
             border-color: #D8C7E6;
@@ -7596,14 +6686,12 @@ def render_chart_shell():
                 0 2px 4px rgba(16,24,40,.035),
                 0 18px 42px rgba(45,0,85,.105);
         }
-
         div[data-testid="stPlotlyChart"] .js-plotly-plot,
         div[data-testid="stPlotlyChart"] .plot-container,
         div[data-testid="stPlotlyChart"] .svg-container,
         div[data-testid="stPlotlyChart"] svg.main-svg {
             border-radius: 17px;
         }
-
         /* Keep the Plotly modebar fully hidden until the pointer enters the plot. */
         div[data-testid="stPlotlyChart"] .modebar {
             top: 10px !important;
@@ -7623,7 +6711,6 @@ def render_chart_shell():
                 border-color .16s ease,
                 box-shadow .16s ease !important;
         }
-
         /* Reveal controls only while hovering anywhere inside the Plotly canvas. */
         div[data-testid="stPlotlyChart"] .js-plotly-plot:hover .modebar,
         div[data-testid="stPlotlyChart"] .plot-container:hover .modebar {
@@ -7634,43 +6721,32 @@ def render_chart_shell():
             background: rgba(255,255,255,.96) !important;
             box-shadow: 0 5px 16px rgba(16,24,40,.08) !important;
         }
-
         div[data-testid="stPlotlyChart"] .modebar-btn {
             border-radius: 7px !important;
         }
-
         div[data-testid="stPlotlyChart"] .modebar-btn:hover {
             background: #F4EAF8 !important;
         }
-
         div[data-testid="stPlotlyChart"] .modebar-btn path {
             fill: #667085 !important;
         }
-
         div[data-testid="stPlotlyChart"] .modebar-btn:hover path {
             fill: #660094 !important;
         }
-
-
         @media (max-width: 700px) {
             div[data-testid="stPlotlyChart"] {
                 border-radius: 17px;
                 padding: 7px 6px 4px 6px;
             }
-
         }
         </style>
         """,
         unsafe_allow_html=True,
     )
-
 render_chart_shell()
-
 # ---------------- PERCENT AXIS / STANDARD HEIGHT HELPERS ----------------
 CHART_HEIGHT_VERTICAL = 410
 CHART_HEIGHT_HORIZONTAL = 410
-
-
 def _nice_percent_axis_max(max_pct):
     """Return a readable percentage axis maximum based on observed max percentage."""
     try:
@@ -7700,34 +6776,26 @@ def _nice_percent_axis_max(max_pct):
     if max_pct <= 80:
         return 90
     return 100
-
-
 def _standard_chart_height(horizontal=False):
     """Keep all bar/stacked charts visually consistent."""
     return CHART_HEIGHT_HORIZONTAL if horizontal else CHART_HEIGHT_VERTICAL
-
-
 # ---------------- PERCENTAGE METHODOLOGY NOTE ----------------
 PERCENTAGE_CHART_DISCLAIMER = (
     "Percentages are calculated from the category occurrences displayed. "
     "Where an alert can be associated with more than one category, it may "
     "contribute to multiple categories; therefore, percentages may not sum to 100%."
 )
-
 REGION_PERCENTAGE_DISCLAIMER = (
     "Note: Percentages are calculated against the total number of alerts across all regions."
 )
-
 COUNTRY_PERCENTAGE_DISCLAIMER = (
     "Note: Percentages are calculated against the total number of alerts across all countries."
 )
-
 NEGATIVE_ALERT_PERCENTAGE_DISCLAIMER = (
     "Note: Percentages for the indicators below are calculated against the total "
     "number of negative alerts. Each negative alert may be classified under up to "
     "two categories per analytical dimension; therefore, category percentages may not sum to 100%."
 )
-
 def _mark_percentage_chart(fig, disclaimer=PERCENTAGE_CHART_DISCLAIMER):
     """Mark a figure so the central dashboard renderer displays the methodology badge."""
     if fig is None:
@@ -7740,8 +6808,6 @@ def _mark_percentage_chart(fig, disclaimer=PERCENTAGE_CHART_DISCLAIMER):
     meta["eusee_percentage_disclaimer"] = disclaimer
     fig.update_layout(meta=meta)
     return fig
-
-
 # ---------------- DYNAMIC BAR CHART ----------------
 def create_bar_chart(
     df,
@@ -7755,7 +6821,6 @@ def create_bar_chart(
 ):
     """Create a percentage bar chart using a supplied or displayed-row denominator."""
     df = df.copy()
-
     if df is None or df.empty or x not in df.columns or y not in df.columns:
         fig = go.Figure()
         fig.add_annotation(text="No data available", x=0.5, y=0.5, showarrow=False)
@@ -7766,10 +6831,8 @@ def create_bar_chart(
             horizontal=horizontal,
             showlegend=False,
         )
-
     df[y] = pd.to_numeric(df[y], errors="coerce").fillna(0)
     df["raw_count"] = df[y]
-
     total_count = float(df["raw_count"].sum())
     denominator = total_count
     if percentage_denominator is not None:
@@ -7779,21 +6842,17 @@ def create_bar_chart(
             denominator = total_count
         if not np.isfinite(denominator) or denominator < 0:
             denominator = total_count
-
     df["percent_value"] = np.where(
         denominator > 0,
         (df["raw_count"] / denominator) * 100,
         0,
     ).round(1)
-
     df["percent_label"] = df["percent_value"].map(
         lambda v: f"{v:.1f}%" if v > 0 else ""
     )
-
     max_pct = float(df["percent_value"].max()) if not df.empty else 0
     axis_max = _nice_percent_axis_max(max_pct)
     height = _standard_chart_height(horizontal)
-
     if normalize_labels:
         df[x] = df[x].apply(
             lambda l: wrap_label_by_words(
@@ -7805,14 +6864,12 @@ def create_bar_chart(
         df[x] = df[x].astype(str).apply(
             lambda l: wrap_label_by_words(l, words_per_line=4)
         )
-
     if "Other" in df[x].values:
         df_other = df[df[x] == "Other"]
         df_main = df[df[x] != "Other"]
         df = pd.concat([df_main, df_other], ignore_index=True)
         if horizontal:
             df = df[::-1].reset_index(drop=True)
-
     fig = px.bar(
         df,
         x="percent_value" if horizontal else x,
@@ -7823,7 +6880,6 @@ def create_bar_chart(
         text="percent_label",
         custom_data=["raw_count", "percent_value"],
     )
-
     fig.update_traces(
         width=0.85,
         textposition=[
@@ -7838,7 +6894,6 @@ def create_bar_chart(
             "<b>%{y}</b><br>" if horizontal else "<b>%{x}</b><br>"
         ) + "Share: %{customdata[1]:.1f}%<br>Count: %{customdata[0]:,.0f}<extra></extra>",
     )
-
     if horizontal:
         fig.update_yaxes(showline=True, linewidth=2, linecolor="black", title=None)
         fig.update_xaxes(
@@ -7859,7 +6914,6 @@ def create_bar_chart(
             gridwidth=1,
             gridcolor="lightgray",
         )
-
     fig = apply_classic_chart_theme(
         fig,
         title=title,
@@ -7867,12 +6921,10 @@ def create_bar_chart(
         horizontal=horizontal,
         showlegend=bool(color_col),
     )
-
     if horizontal:
         fig.update_xaxes(title="", ticksuffix="%", range=[0, axis_max])
     else:
         fig.update_yaxes(title="", ticksuffix="%", range=[0, axis_max])
-
     fig.add_annotation(
         text="EUSEE Dashboard<br>Data compiled by EUSEE Network",
         xref="paper",
@@ -7885,15 +6937,12 @@ def create_bar_chart(
         xanchor="center",
         yanchor="middle",
     )
-
     return fig
-
 # ---------------- STACKED BAR LABEL CONTRAST HELPER --------------
 def readable_stacked_bar_label_color(hex_color):
     """Return readable value-label color for stacked-bar segments."""
     try:
         value = str(hex_color or "").strip().lower().replace(" ", "")
-
         purple_tokens = {
             "#660094",
             "660094",
@@ -7902,28 +6951,23 @@ def readable_stacked_bar_label_color(hex_color):
             "rgba(102,0,148,1)",
             "rgba(102,0,148,1.0)",
         }
-
         if value in purple_tokens:
             return "#FFFFFF"
-
         if value.startswith("rgba") or value.startswith("rgb"):
             nums = re.findall(r"[0-9.]+", value)
             if len(nums) >= 3:
                 r, g, b = [int(float(n)) for n in nums[:3]]
                 if (r, g, b) == (102, 0, 148):
                     return "#FFFFFF"
-
         if value.startswith("#"):
             hex_value = value.replace("#", "")
             if len(hex_value) == 3:
                 hex_value = "".join(ch * 2 for ch in hex_value)
             if hex_value == "660094":
                 return "#FFFFFF"
-
         return "#111827"
     except Exception:
         return "#111827"
-
 # ---------------- HORIZONTAL STACKED BAR ----------------
 def create_h_stacked_bar(
     df,
@@ -7937,14 +6981,12 @@ def create_h_stacked_bar(
     percentage_denominator=None,
 ):
     """Create a stacked bar chart with percentages based on the chosen denominator.
-
     If percentage_denominator is provided, segment percentages use that total rather
     than the sum of the displayed rows. This supports charts showing a subset of
     categories (for example, the top 15 countries) while retaining the full-dataset
     denominator.
     """
     df = df.copy()
-
     if df is None or df.empty or y not in df.columns or x not in df.columns or color_col not in df.columns:
         fig = go.Figure()
         fig.add_annotation(text="No data available", x=0.5, y=0.5, showarrow=False)
@@ -7955,10 +6997,8 @@ def create_h_stacked_bar(
             horizontal=horizontal,
             showlegend=False,
         )
-
     df[x] = pd.to_numeric(df[x], errors="coerce").fillna(0)
     df["raw_count"] = df[x]
-
     grand_total = float(df["raw_count"].sum())
     denominator = grand_total
     if percentage_denominator is not None:
@@ -7968,48 +7008,37 @@ def create_h_stacked_bar(
             denominator = grand_total
         if not np.isfinite(denominator) or denominator < 0:
             denominator = grand_total
-
     df["percent_value"] = np.where(
         denominator > 0,
         (df["raw_count"] / denominator) * 100,
         0,
     ).round(1)
-
     df["percent_label"] = df["percent_value"].map(
         lambda v: f"{v:.1f}%" if v > 0 else ""
     )
-
     if "Other" in df[y].astype(str).values:
         df_other = df[df[y].astype(str) == "Other"]
         df_main = df[df[y].astype(str) != "Other"]
         df = pd.concat([df_main, df_other], ignore_index=True)
-
     if normalize_labels:
         df[y] = df[y].apply(
             lambda l: wrap_label_by_words(normalize_label(l), words_per_line=4)
         )
     else:
         df[y] = df[y].apply(lambda l: wrap_label_by_words(l, words_per_line=4))
-
     ordered_y = list(dict.fromkeys(df[y].tolist()))[::-1] if horizontal else list(dict.fromkeys(df[y].tolist()))
-
     max_pct = float(df.groupby(y)["percent_value"].sum().max()) if not df.empty else 0
     axis_max = _nice_percent_axis_max(max_pct)
     height = _standard_chart_height(horizontal)
-
     categories = sorted(df[color_col].dropna().unique())
     category_colors = CHART_COLORS
-
     fig = go.Figure()
-
     for cat in categories:
         df_cat = df[df[color_col] == cat].copy()
         df_cat[y] = pd.Categorical(df_cat[y], categories=ordered_y, ordered=True)
         df_cat = df_cat.sort_values(y)
-
         bar_color = category_colors.get(cat, "#660094")
         label_color = readable_stacked_bar_label_color(bar_color)
-
         fig.add_trace(go.Bar(
             width=0.85,
             x=df_cat["percent_value"] if horizontal else df_cat[y],
@@ -8030,13 +7059,11 @@ def create_h_stacked_bar(
                 f"<b>%{{x}}</b><br>{cat}: %{{customdata[1]:.1f}}% of total<br>Count: %{{customdata[0]:,.0f}}<extra></extra>"
             ),
         ))
-
     fig.update_layout(
         barmode="stack",
         height=height,
         margin=dict(l=120 if horizontal else 20, r=20, t=20, b=20),
     )
-
     if horizontal:
         fig.update_yaxes(showline=True, linewidth=2, linecolor="black", title=None)
         fig.update_xaxes(
@@ -8057,7 +7084,6 @@ def create_h_stacked_bar(
             gridwidth=1,
             gridcolor="lightgray",
         )
-
     fig = apply_classic_chart_theme(
         fig,
         title=title,
@@ -8065,14 +7091,11 @@ def create_h_stacked_bar(
         horizontal=horizontal,
         showlegend=True,
     )
-
     fig.update_layout(barmode="stack")
-
     if horizontal:
         fig.update_xaxes(title="", ticksuffix="%", range=[0, axis_max])
     else:
         fig.update_yaxes(title="", ticksuffix="%", range=[0, axis_max])
-
     fig.add_annotation(
         text="EUSEE Dashboard<br>Data compiled by EUSEE Network",
         xref="paper",
@@ -8085,13 +7108,11 @@ def create_h_stacked_bar(
         xanchor="center",
         yanchor="middle",
     )
-
     # Mark stacked-bar charts for the percentage methodology note,
     # except where the caller explicitly disables it.
     if show_percentage_disclaimer:
         fig = _mark_percentage_chart(fig)
     return fig
-
 # ---------------- HELPER FUNCTIONS ----------------
 def filter_top_n(df, row_col, col_col, top_n=None):
     """
@@ -8102,7 +7123,6 @@ def filter_top_n(df, row_col, col_col, top_n=None):
         .size()
         .reset_index(name='count')
     )
-
     if top_n is not None:
         top_rows = (
             pivot_df.groupby(row_col)['count']
@@ -8112,10 +7132,8 @@ def filter_top_n(df, row_col, col_col, top_n=None):
             .index
         )
         pivot_df = pivot_df[pivot_df[row_col].isin(top_rows)]
-
     heatmap_df = pivot_df.pivot(index=row_col, columns=col_col, values='count').fillna(0)
     return heatmap_df
-
 # ---------------- PROFESSIONAL RELATIONSHIP ANALYTICS HELPERS ----------------
 def _safe_chart_label(label, words_per_line=3, max_chars=42):
     """Readable compact label for dense heatmaps/Sankey nodes."""
@@ -8124,7 +7142,6 @@ def _safe_chart_label(label, words_per_line=3, max_chars=42):
     if len(text) > max_chars:
         text = text[: max_chars - 1].rstrip() + "…"
     return wrap_label_by_words(text, words_per_line=words_per_line)
-
 def render_analytics_module_header(title, subtitle, badges=None):
     """Consistent executive-style header for complex analytical modules."""
     badges = badges or []
@@ -8190,7 +7207,6 @@ def render_analytics_module_header(title, subtitle, badges=None):
         <div>{badge_html}</div>
     </div>
     """, unsafe_allow_html=True)
-
 def create_heatmap(pivot_df, title="Heatmap", x_label="", y_label=""):
     """Professional Plotly heatmap for relationship matrices."""
     if pivot_df.empty:
@@ -8209,14 +7225,11 @@ def create_heatmap(pivot_df, title="Heatmap", x_label="", y_label=""):
             title=dict(text=title, x=0.02, xanchor="left", font=dict(size=13, family=CHART_FONT, color=CHART_TITLE_COLOR))
         )
         return fig
-
     plot_df = pivot_df.copy()
     plot_df.index = [_safe_chart_label(i, words_per_line=2, max_chars=36) for i in plot_df.index]
     plot_df.columns = [_safe_chart_label(i, words_per_line=2, max_chars=34) for i in plot_df.columns]
-
     z_values = plot_df.values.astype(float)
     zmax = float(np.nanmax(z_values)) if z_values.size else 1
-
     colorscale = [
         [0.00, "#F8FAFC"],
         [0.18, "#EEF7FA"],
@@ -8224,7 +7237,6 @@ def create_heatmap(pivot_df, title="Heatmap", x_label="", y_label=""):
         [0.68, "#9D77BF"],
         [1.00, "#660094"],
     ]
-
     fig = go.Figure(data=go.Heatmap(
         z=plot_df.values,
         x=plot_df.columns,
@@ -8244,7 +7256,6 @@ def create_heatmap(pivot_df, title="Heatmap", x_label="", y_label=""):
             bgcolor="rgba(255,255,255,0)",
         ),
     ))
-
     if plot_df.shape[0] <= 8 and plot_df.shape[1] <= 8:
         annotations = []
         for iy, yv in enumerate(plot_df.index):
@@ -8256,7 +7267,6 @@ def create_heatmap(pivot_df, title="Heatmap", x_label="", y_label=""):
                         font=dict(size=10, family=CHART_FONT, color="#FFFFFF" if val >= zmax * 0.55 else "#2D0055")
                     ))
         fig.update_layout(annotations=annotations)
-
     fig.update_layout(
         title=dict(text=title, x=0.02, xanchor="left", font=dict(size=13.5, family=CHART_FONT, color=CHART_TITLE_COLOR)),
         xaxis_title=x_label,
@@ -8279,77 +7289,61 @@ def create_heatmap(pivot_df, title="Heatmap", x_label="", y_label=""):
         title_font=dict(size=10.5, family=CHART_FONT, color="#64748B"),
     )
     return fig
-
 # ---------------- HELPER: Get Top-N Items ----------------
 def get_top_n_items(df, col, top_n):
     counts = df[col].value_counts()
     if top_n is not None:
         counts = counts.head(top_n)
     return counts.index.tolist()
-
-
 # ---------------- PROFESSIONAL HEATMAP RENDER FUNCTION ----------------
 def render_heatmaps(df, top_n=5):
     if df.empty:
         st.warning("No data available for heatmaps.")
         return
-
     safe_split = split_category_values
-
     df_exploded = df.copy()
     explode_cols = ["Actor of repression", "Subject of repression", "Mechanism of repression"]
     for col in explode_cols:
         df_exploded[col] = df_exploded[col].apply(safe_split)
         df_exploded = df_exploded.explode(col)
         df_exploded[col] = df_exploded[col].astype(str).str.strip()
-
     df_exploded = df_exploded[
         (df_exploded["Actor of repression"] != "") &
         (df_exploded["Subject of repression"] != "") &
         (df_exploded["Mechanism of repression"] != "")
     ].copy()
-
     if df_exploded.empty:
         st.info("No actor–mechanism–subject relationship data are available under the current filters.")
         return
-
     top_actors = get_top_n_items(df_exploded, "Actor of repression", top_n)
     top_subjects = get_top_n_items(df_exploded, "Subject of repression", top_n)
     top_mechanisms = get_top_n_items(df_exploded, "Mechanism of repression", top_n)
-
     df_top = df_exploded[
         df_exploded["Actor of repression"].isin(top_actors) &
         df_exploded["Subject of repression"].isin(top_subjects) &
         df_exploded["Mechanism of repression"].isin(top_mechanisms)
     ].copy()
-
     if df_top.empty:
         st.warning("No heatmap data available after applying the Top-N selection.")
         return
-
     actor_mechanism_pivot = filter_top_n(df_top, "Actor of repression", "Mechanism of repression", top_n)
     subject_mechanism_pivot = filter_top_n(df_top, "Subject of repression", "Mechanism of repression", top_n)
     actor_subject_pivot = filter_top_n(df_top, "Actor of repression", "Subject of repression", top_n)
-
     all_values = pd.concat([actor_mechanism_pivot.stack(), subject_mechanism_pivot.stack(), actor_subject_pivot.stack()])
     zmax = float(all_values.max()) if not all_values.empty else 1
-
     c1, c2, c3 = st.columns(3, gap="medium")
     with c1:
         fig1 = create_heatmap(actor_mechanism_pivot, title="What are the mechanisms used<br>by restrictive actors?", x_label="Restrictive Mechanism", y_label="Restrictive Actor")
         fig1.update_traces(zmin=0, zmax=zmax)
         render_dashboard_plotly_chart(fig1, plot_df=actor_mechanism_pivot.stack().reset_index(name="count"), visual_type="heatmap", x_col="Actor of repression", group_col="Mechanism of repression", dashboard_df=df_top, config={"displayModeBar": False}, key="heatmap_actor_mechanism_pro", permission_key="view_chart_heatmap_actor_mechanism", permission_label="Actor × mechanism heatmap")
-        
     with c2:
         fig2 = create_heatmap(subject_mechanism_pivot, title="What are the restrictive mechanisms<br>affecting civil society actors?", x_label="Restrictive Mechanism", y_label="Affected civil society group")
         fig2.update_traces(zmin=0, zmax=zmax)
         render_dashboard_plotly_chart(fig2, plot_df=subject_mechanism_pivot.stack().reset_index(name="count"), visual_type="heatmap", x_col="Subject of repression", group_col="Mechanism of repression", dashboard_df=df_top, config={"displayModeBar": False}, key="heatmap_subject_mechanism_pro", permission_key="view_chart_heatmap_subject_mechanism", permission_label="Affected actor × mechanism heatmap")
-        
     with c3:
         fig3 = create_heatmap(actor_subject_pivot, title="Who are the actors restricting<br>civil society?", x_label="Affected civil society group", y_label="Restrictive actor")
         fig3.update_traces(zmin=0, zmax=zmax)
         render_dashboard_plotly_chart(fig3, plot_df=actor_subject_pivot.stack().reset_index(name="count"), visual_type="heatmap", x_col="Actor of repression", group_col="Subject of repression", dashboard_df=df_top, config={"displayModeBar": False}, key="heatmap_actor_subject_pro", permission_key="view_chart_heatmap_actor_subject", permission_label="Actor × affected actor heatmap")
-        
 # ---------------- PROFESSIONAL SANKEY FUNCTION ----------------
 def render_sankey(df, top_n=None, width=900, wrap_width=22):
     if df.empty:
@@ -8357,47 +7351,38 @@ def render_sankey(df, top_n=None, width=900, wrap_width=22):
         fig.add_annotation(text="No data available for flow analysis", x=0.5, y=0.5, showarrow=False)
         fig.update_layout(height=360, paper_bgcolor="rgba(0,0,0,0)")
         return fig
-
     split_values = split_category_values
-
     flow_df = df.copy()
     for col in ["Actor of repression", "Mechanism of repression", "Subject of repression"]:
         flow_df[col] = flow_df[col].apply(split_values)
         flow_df = flow_df.explode(col)
         flow_df[col] = flow_df[col].astype(str).str.strip()
-
     flow_df = flow_df[
         (flow_df["Actor of repression"] != "") &
         (flow_df["Mechanism of repression"] != "") &
         (flow_df["Subject of repression"] != "")
     ].copy()
-
     if flow_df.empty:
         fig = go.Figure()
         fig.add_annotation(text="No complete actor–mechanism–subject flows available", x=0.5, y=0.5, showarrow=False)
         fig.update_layout(height=360, paper_bgcolor="rgba(0,0,0,0)")
         return fig
-
     def top_nodes(col):
         values = flow_df[col].value_counts()
         return values.head(top_n).index.tolist() if top_n is not None else values.index.tolist()
-
     top_actors = top_nodes("Actor of repression")
     top_mechanisms = top_nodes("Mechanism of repression")
     top_subjects = top_nodes("Subject of repression")
-
     flow_df = flow_df[
         flow_df["Actor of repression"].isin(top_actors) &
         flow_df["Mechanism of repression"].isin(top_mechanisms) &
         flow_df["Subject of repression"].isin(top_subjects)
     ].copy()
-
     if flow_df.empty:
         fig = go.Figure()
         fig.add_annotation(text="No flows remain after Top-N filtering", x=0.5, y=0.5, showarrow=False)
         fig.update_layout(height=360, paper_bgcolor="rgba(0,0,0,0)")
         return fig
-
     def wrap_node(prefix, label):
         label = str(label).strip()
         words = label.split()
@@ -8415,20 +7400,17 @@ def render_sankey(df, top_n=None, width=900, wrap_width=22):
         if len(lines) > 3:
             wrapped += "…"
         return f"<b>{prefix}</b><br>{wrapped}"
-
     actor_nodes = [wrap_node("Actor", a) for a in top_actors]
     mechanism_nodes = [wrap_node("Mechanism", m) for m in top_mechanisms]
     subject_nodes = [wrap_node("Affected group", s) for s in top_subjects]
     nodes = actor_nodes + mechanism_nodes + subject_nodes
     node_index = {name: i for i, name in enumerate(nodes)}
-
     # Sankey labels use one global font color in Plotly. To keep labels readable,
     # use light, high-contrast node fills and a dark global label font.
     actor_color = "#F7D95C"       # readable yellow with dark labels
     mechanism_color = "#D9B8F2"   # light purple, keeps EUSEE identity without hiding text
     subject_color = "#BFEAF2"     # light teal-blue, readable with dark labels
     node_colors = ([actor_color] * len(actor_nodes) + [mechanism_color] * len(mechanism_nodes) + [subject_color] * len(subject_nodes))
-
     links = []
     am = flow_df.groupby(["Actor of repression", "Mechanism of repression"]).size().reset_index(name="value")
     for _, r in am.iterrows():
@@ -8446,7 +7428,6 @@ def render_sankey(df, top_n=None, width=900, wrap_width=22):
             value=int(r["value"]),
             color="rgba(0,140,170,0.16)"
         ))
-
     fig_height = max(500, min(780, 350 + len(nodes) * 23))
     fig = go.Figure(go.Sankey(
         arrangement="snap",
@@ -8471,14 +7452,12 @@ def render_sankey(df, top_n=None, width=900, wrap_width=22):
             color="#000000"
         )
     ))
-
     for name, color in [("Restrictive actors", actor_color), ("Restrictive mechanisms", mechanism_color), ("Affected civil society groups", subject_color)]:
         fig.add_trace(go.Scatter(
             x=[None], y=[None], mode="markers",
             marker=dict(size=11, color=color, line=dict(color="rgba(45,0,85,0.30)", width=0.8)),
             name=name
         ))
-
     fig.update_layout(
         title=dict(
             text="Pathway: Restrictive actors → Restrictive mechanism → Affected civil society group",
@@ -8524,18 +7503,15 @@ def render_sankey(df, top_n=None, width=900, wrap_width=22):
         ),
     )
     return fig
-
 # ---------------- HIGH-END ANALYTICAL FLOW PANEL ----------------
 def render_analytical_flow_panel(df):
     """Unified panel combining relationship heatmaps and Sankey flow."""
     if "top_n_option" not in st.session_state:
         st.session_state.top_n_option = "Top 5"
-
     total_records = len(df) if df is not None else 0
     top_n_map = {"Top 2": 2, "Top 3": 3, "Top 4": 4, "Top 5": 5}
     if st.session_state.get("top_n_option") not in top_n_map:
         st.session_state.top_n_option = "Top 5"
-
     st.markdown("""
     <style>
     .flow-panel-shell {
@@ -8603,10 +7579,8 @@ def render_analytical_flow_panel(df):
             This section helps you explore how restrictive actors, restrictive mechanisms, and affected civil society groups are connected. 
             Use the heatmaps to identify the strongest links between them, and the flow diagram to follow the pathway from actor to mechanism to affected group.
         </div>
-       
     </div>
     """, unsafe_allow_html=True)
-
     g1, g2, g3 = st.columns(3, gap="medium")
     with g1:
         st.markdown('<div class="flow-guide-card"><div class="flow-guide-title">1. Identify key links</div><div class="flow-guide-text">Use the heatmaps to see which restrictive actors, mechanisms, and affected civil society groups appear most frequently together. Darker cells indicate stronger links.</div></div>', unsafe_allow_html=True)
@@ -8614,7 +7588,6 @@ def render_analytical_flow_panel(df):
         st.markdown('<div class="flow-guide-card"><div class="flow-guide-title">2. Follow the pathway</div><div class="flow-guide-text">Use the flow diagram to see how restrictive actors are connected to specific mechanisms, and how these mechanisms affect different civil society groups.</div></div>', unsafe_allow_html=True)
     with g3:
         st.markdown('<div class="flow-guide-card"><div class="flow-guide-title">3. Adjust the level of detail</div><div class="flow-guide-text">Use the Top-N selector to choose how many restrictive actors, mechanisms, and affected civil society groups are shown. Lower values simplify the view; higher values provide a more detailed analysis.</div></div>', unsafe_allow_html=True)
-
     ctrl_left, ctrl_right = st.columns([1.15, 2.85], gap="large")
     with ctrl_left:
         selected = st.selectbox(
@@ -8634,12 +7607,10 @@ def render_analytical_flow_panel(df):
             <span class="flow-panel-badge">Tip: Hover over the heatmap squares and flow lines to see the number of alerts</span>
         </div>
         """, unsafe_allow_html=True)
-
     st.markdown('<div class="flow-divider"></div>', unsafe_allow_html=True)
     st.markdown('<div class="flow-section-label">Heatmaps</div>', unsafe_allow_html=True)
     st.markdown('<div class="flow-section-note">Use these matrices to see which restrictive actors, mechanisms, and affected civil society groups appear most frequently together. Darker cells indicate stronger links.</div>', unsafe_allow_html=True)
     render_heatmaps(df, top_n=top_n)
-
     st.markdown('<div class="flow-divider"></div>', unsafe_allow_html=True)
     st.markdown(
         """
@@ -8656,15 +7627,12 @@ def render_analytical_flow_panel(df):
         unsafe_allow_html=True,
     )
     render_dashboard_plotly_chart(render_sankey(df, top_n=top_n), plot_df=df, visual_type="sankey flow diagram", x_col="Actor of repression", group_col="Mechanism of repression", dashboard_df=df, config={"displayModeBar": False}, key="negative_events_analytical_flow_panel_sankey", permission_key="view_chart_sankey_flow", permission_label="Analytical Sankey flow")
-
 # ---------------- TOP-N BAR HELPER ----------------
 def top_n_bar(df, col, top_n=None):
     if col not in df.columns or df.empty:
         return pd.DataFrame(columns=[col, "count"])
-    
     counts = df[col].value_counts().reset_index()
     counts.columns = [col, "count"]
-    
     if top_n is not None:
         counts = counts.head(top_n)    
     return counts
@@ -8681,11 +7649,6 @@ def explode_multi_valued_columns(df, cols):
             df_exploded = df_exploded.explode(col)
             df_exploded[col] = df_exploded[col].str.strip()
     return df_exploded
-
-
-
-
-
 # ---------------- EXECUTIVE ACCESS STATE CARDS ----------------
 def inject_access_state_card_css():
     """Central polished access-state styling for restricted tabs, charts, maps and tools."""
@@ -8859,19 +7822,13 @@ def inject_access_state_card_css():
     }
     </style>
     """, unsafe_allow_html=True)
-
-
 inject_access_state_card_css()
-
-
 def _safe_current_role() -> str:
     try:
         role = str(get_current_role() or "guest").replace("_", " ").strip()
         return role.title() if role else "Guest"
     except Exception:
         return "Guest"
-
-
 def _access_icon_for_permission(permission_key: str) -> str:
     key = str(permission_key or "").lower()
     if "ai" in key or "copilot" in key:
@@ -8891,8 +7848,6 @@ def _access_icon_for_permission(permission_key: str) -> str:
     if "chart" in key or "plot" in key:
         return "📊"
     return "🔒"
-
-
 def _required_role_for_permission(permission_key: str, fallback: str = "Privileged User") -> str:
     key = str(permission_key or "").lower()
     if "admin" in key:
@@ -8904,8 +7859,6 @@ def _required_role_for_permission(permission_key: str, fallback: str = "Privileg
     if "map" in key or "geo" in key or "chart" in key or "plot" in key or "heatmap" in key or "sankey" in key:
         return "Privileged Analyst"
     return fallback
-
-
 def _html_escape(value) -> str:
     return (
         str(value)
@@ -8915,8 +7868,6 @@ def _html_escape(value) -> str:
         .replace('"', "&quot;")
         .replace("'", "&#x27;")
     )
-
-
 def render_access_locked(section_title: str, required_level: str = "logged-in user"):
     """Render a premium restricted-section card for full tabs or major panels."""
     render_permission_locked_card(
@@ -8927,14 +7878,12 @@ def render_access_locked(section_title: str, required_level: str = "logged-in us
         feature_description="This section is not available for your current access level. Use the sidebar access controls or contact an administrator if this feature should be enabled for your account.",
         compact=False,
     )
-
 def can_render_feature(permission_key: str) -> bool:
     """Safe wrapper around admin-configured permissions. Admins are allowed by authz.has_permission."""
     try:
         return bool(has_permission(permission_key))
     except Exception:
         return False
-
 # Central chart/map privilege catalogue. Every visual listed here is rendered
 # only when its permission is enabled; restricted visuals are omitted completely.
 RESTRICTED_VISUAL_PERMISSION_LABELS = {
@@ -8955,7 +7904,6 @@ RESTRICTED_VISUAL_PERMISSION_LABELS = {
     "view_chart_geospatial_map": "Geospatial intelligence map",
     "view_chart_ai_copilot_plots": "AI Copilot plots",
 }
-
 def render_permission_locked_card(
     section_title: str,
     permission_key: str,
@@ -8976,12 +7924,10 @@ def render_permission_locked_card(
     )
     description = feature_description or "This dashboard component is restricted by the active permission settings."
     card_class = "eusee-access-card compact" if compact else "eusee-access-card"
-
     safe_title = _html_escape(section_title)
     safe_description = _html_escape(description)
     safe_session = _html_escape(session_label)
     safe_action = _html_escape(action_copy)
-
     target.markdown(f"""
     <div class="{card_class}">
         <div class="eusee-access-topbar"></div>
@@ -8999,18 +7945,14 @@ def render_permission_locked_card(
         </div>
     </div>
     """, unsafe_allow_html=True)
-
-
 def render_if_permitted(permission_key: str, section_title: str, render_fn, container=None):
     """Render a chart/widget only when permitted; otherwise hide it completely."""
     if can_render_feature(permission_key):
         return render_fn()
-
     # Restricted plots and widgets are intentionally omitted. Do not render a
     # "Restricted feature" placeholder because it adds visual clutter and
     # exposes unavailable dashboard components to restricted users.
     return None
-
 # ---------------- TABS ALREADY RENDERED DIRECTLY BELOW SUBTITLE ----------------
 SOURCE_TEXT = "Source: EU SEE Dashboard. Data compiled by EU SEE Network."
 def add_source_line(fig, y_offset=-0.15, font_size=12, font_color="gray"):
@@ -9030,14 +7972,12 @@ def add_source_line(fig, y_offset=-0.15, font_size=12, font_color="gray"):
         yanchor="top"
     )
     return fig
-
 # ---------------- PROFESSIONAL TITLE-AWARE IN-CHART INFO BADGE ----------------
 def _strip_plotly_html(text):
     """Return plain title text for width estimation only."""
     if text is None:
         return ""
     return re.sub(r"<[^>]+>", "", str(text)).replace("&nbsp;", " ").strip()
-
 def _estimate_badge_x_from_title(
     title_text,
     title_x=0.5,
@@ -9048,7 +7988,6 @@ def _estimate_badge_x_from_title(
     max_x=0.985,
 ):
     """Estimate a Plotly paper-coordinate x position immediately after the title.
-
     Plotly does not expose rendered title pixel width to Python/Streamlit before
     rendering, so this uses a conservative text-width estimate. It keeps the badge
     visually attached to the title while staying inside the Plotly chart area.
@@ -9056,11 +7995,9 @@ def _estimate_badge_x_from_title(
     clean_title = _strip_plotly_html(title_text)
     if not clean_title:
         return min(max(title_x + 0.055, 0.04), max_x)
-
     # Approximate average glyph width for Arial-like dashboard font.
     estimated_title_px = len(clean_title) * title_font_size * 0.50
     title_width_paper = estimated_title_px / max(float(chart_width_px), 1.0)
-
     if title_xanchor == "left":
         badge_x = title_x + title_width_paper + right_padding
     elif title_xanchor == "right":
@@ -9068,9 +8005,7 @@ def _estimate_badge_x_from_title(
     else:
         # Centered title: right edge is center + half the title width.
         badge_x = title_x + (title_width_paper / 2.0) + right_padding
-
     return min(max(badge_x, 0.04), max_x)
-
 def _wrap_chart_tooltip_text(message, line_length=82):
     """Format long tooltip text so Plotly hover labels remain readable."""
     raw = _strip_plotly_html(message)
@@ -9080,7 +8015,6 @@ def _wrap_chart_tooltip_text(message, line_length=82):
     lines = []
     current = []
     current_len = 0
-
     for word in words:
         extra = 1 if current else 0
         if current and current_len + len(word) + extra > line_length:
@@ -9090,12 +8024,9 @@ def _wrap_chart_tooltip_text(message, line_length=82):
         else:
             current.append(word)
             current_len += len(word) + extra
-
     if current:
         lines.append(" ".join(current))
-
     return "<br>".join(lines)
-
 def _figure_has_chart_info_badge(fig):
     """Avoid duplicate info badges when a chart already received one manually."""
     try:
@@ -9110,7 +8041,6 @@ def _figure_has_chart_info_badge(fig):
     except Exception:
         return False
     return False
-
 def _escape_plotly_title_attr(value):
     """Escape text used inside the Plotly title HTML tooltip attribute."""
     return (
@@ -9121,20 +8051,16 @@ def _escape_plotly_title_attr(value):
         .replace(">", "&gt;")
         .replace("'", "&#39;")
     )
-
 def _build_plotly_title_with_info(title_text, tooltip_text):
     """Build a Plotly-safe title with the info icon locked beside the title.
-
     This keeps the badge inside the chart title area instead of using Plotly
     annotations or a separate Streamlit markdown header. It is intentionally
     compact so it does not disturb chart layout or column spacing.
     """
     clean_title = _escape_plotly_title_attr(_strip_plotly_html(title_text))
     clean_tooltip = _escape_plotly_title_attr(_strip_plotly_html(tooltip_text))
-
     if not clean_title or not clean_tooltip:
         return title_text
-
     return f"""
 <span style="display:inline-flex;align-items:center;gap:7px;white-space:nowrap;">
     <span>{clean_title}</span>
@@ -9156,7 +8082,6 @@ def _build_plotly_title_with_info(title_text, tooltip_text):
     ">i</span>
 </span>
 """.strip()
-
 def add_chart_info_badge(
     fig,
     message,
@@ -9168,7 +8093,6 @@ def add_chart_info_badge(
     title_xanchor=None,
 ):
     """Add a reliable in-chart tooltip aid for the two enabling-principle charts.
-
     This version avoids fragile Streamlit DOM JavaScript and unreliable Plotly
     title HTML hover. It keeps the chart title layout stable, adds a small
     visible Tip pill inside the Plotly title band, and adds a near-invisible
@@ -9177,29 +8101,22 @@ def add_chart_info_badge(
     """
     if fig is None or not message:
         return fig
-
     title = fig.layout.title
     raw_title_text = getattr(title, "text", "") or ""
     plain_title = _strip_plotly_html(raw_title_text)
-
     if not plain_title:
         return fig
-
     # Avoid duplicate info aids on reruns or repeated layout calls.
     if _figure_has_chart_info_badge(fig):
         return fig
-
     title_font = getattr(title, "font", None)
     title_font_size = getattr(title_font, "size", None) or 15
     title_font_family = getattr(title_font, "family", None) or CHART_FONT
     title_font_color = getattr(title_font, "color", None) or "#23152F"
-
     inferred_xanchor = title_xanchor
     if inferred_xanchor is None:
         inferred_xanchor = getattr(title, "xanchor", None) or "left"
-
     current_margin = fig.layout.margin.to_plotly_json() if fig.layout.margin else {}
-
     # Keep the title clean and stable. The visible pill sits inside the chart
     # title band, not in a separate Streamlit block.
     fig.update_layout(
@@ -9223,9 +8140,7 @@ def add_chart_info_badge(
         ),
         hovermode="closest",
     )
-
     wrapped_message = _wrap_chart_tooltip_text(message, line_length=80)
-
     # 1) Always-visible, compact in-chart Tip pill. This guarantees users can
     # see that contextual help exists even if browser/Plotly hover behavior
     # changes across deployments.
@@ -9253,18 +8168,15 @@ def add_chart_info_badge(
         opacity=1,
         captureevents=True,
     )
-
     # 2) Plotly-native hover zone inside the chart body. This is more reliable
     # than JavaScript because Plotly itself handles the hoverlabel.
     try:
         y_values = []
         numeric_x_values = []
-
         for trace in list(fig.data or []):
             orientation = str(getattr(trace, "orientation", "") or "").lower()
             trace_y = list(getattr(trace, "y", []) or [])
             trace_x = list(getattr(trace, "x", []) or [])
-
             # The two target charts are horizontal bar charts with categories on y.
             if orientation == "h" and trace_y:
                 for val in trace_y:
@@ -9276,7 +8188,6 @@ def add_chart_info_badge(
                         numeric_x_values.append(float(val))
                     except Exception:
                         pass
-
         if y_values:
             max_x = max(numeric_x_values) if numeric_x_values else 1.0
             hover_x = max(max_x * 0.72, 1.0)
@@ -9306,37 +8217,28 @@ def add_chart_info_badge(
         # The visible Tip pill above remains available even if the invisible
         # hover zone cannot be created for a specific Plotly version.
         pass
-
     return fig
-
 def build_default_chart_tooltip(fig, visual_type="chart", x_col=None, group_col=None):
     """Create a concise fallback tooltip for charts that do not have a custom note."""
     try:
         title_text = _strip_plotly_html(getattr(fig.layout.title, "text", "") or "")
     except Exception:
         title_text = ""
-
     chart_label = str(visual_type or "chart").strip().lower()
     parts = []
-
     if title_text:
         parts.append(f"{title_text}.")
     else:
         parts.append("This chart summarizes the filtered dashboard records.")
-
     if x_col and group_col:
         parts.append(f"It compares {x_col} and groups the results by {group_col}.")
     elif x_col:
         parts.append(f"It summarizes results by {x_col}.")
     elif group_col:
         parts.append(f"It groups the filtered records by {group_col}.")
-
     parts.append("Values update automatically when the dashboard filters change.")
     parts.append("Use Plotly hover for exact counts and legend controls to isolate categories.")
-
     return " ".join(parts)
-
-
 def apply_title_adjacent_tooltip(
     fig,
     *,
@@ -9349,38 +8251,31 @@ def apply_title_adjacent_tooltip(
     """Apply the standardized title-adjacent tooltip to any dashboard Plotly figure."""
     if fig is None:
         return fig
-
     try:
         title_text = _strip_plotly_html(getattr(fig.layout.title, "text", "") or "")
     except Exception:
         title_text = ""
-
     # Only add title-adjacent badges to charts with visible titles.
     if not title_text:
         return fig
-
     tooltip_message = message or build_default_chart_tooltip(
         fig,
         visual_type=visual_type,
         x_col=x_col,
         group_col=group_col,
     )
-
     return add_chart_info_badge(
         fig,
         tooltip_message,
         chart_width_px=chart_width_px,
     )
-
 # ---------------- STANDARD IN-CHART INFO BADGES ----------------
 def render_chart_floating_tip(*args, **kwargs):
     """Deprecated compatibility wrapper.
-
     Chart interpretation notes are now integrated directly into Plotly charts
     through add_chart_info_badge(...), so no floating Streamlit overlay is rendered.
     """
     return None
-
 # ---------------- SMALL-SCREEN RESPONSIVENESS + NON-INTRUSIVE LEGEND PATCH ----------------
 def inject_full_tab_responsive_css():
     """Responsive shell that stacks tab content only on small screens and preserves chart legend placement."""
@@ -9392,7 +8287,6 @@ def inject_full_tab_responsive_css():
         max-width: 100% !important;
         overflow: visible !important;
     }
-
     div[data-testid="stTabs"] div[role="tablist"] {
         display: grid !important;
         grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)) !important;
@@ -9404,11 +8298,9 @@ def inject_full_tab_responsive_css():
         scrollbar-width: none !important;
         align-items: stretch !important;
     }
-
     div[data-testid="stTabs"] div[role="tablist"]::-webkit-scrollbar {
         display: none !important;
     }
-
     div[data-testid="stTabs"] button[role="tab"] {
         min-height: 32px !important;
         height: 32px !important;
@@ -9429,20 +8321,17 @@ def inject_full_tab_responsive_css():
         font-weight: 850 !important;
         box-shadow: 0 1px 2px rgba(16,24,40,.035) !important;
     }
-
     div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
         color: #660094 !important;
         background: #F4EAF8 !important;
         border-color: #E7D4F1 !important;
     }
-
     div[data-testid="stTabs"] div[role="tabpanel"] {
         width: 100% !important;
         max-width: 100% !important;
         overflow-x: hidden !important;
         padding-top: 12px !important;
     }
-
     /* ---------- Universal containment without forcing desktop columns to stack ---------- */
     .main .block-container,
     .element-container,
@@ -9451,17 +8340,14 @@ def inject_full_tab_responsive_css():
         max-width: 100% !important;
         box-sizing: border-box !important;
     }
-
     div[data-testid="column"] {
         min-width: 0 !important;
         overflow: visible !important;
     }
-
     /* ---------- Plotly: compact, professional legends without changing legend location ---------- */
     .js-plotly-plot .legend {
         pointer-events: auto !important;
     }
-
     .js-plotly-plot .legend rect.bg {
         fill: rgba(255,255,255,0.82) !important;
         stroke: rgba(230,232,239,0.65) !important;
@@ -9469,11 +8355,9 @@ def inject_full_tab_responsive_css():
         rx: 8px !important;
         ry: 8px !important;
     }
-
     .js-plotly-plot .legend .traces {
         opacity: 0.98 !important;
     }
-
     .js-plotly-plot .legend text,
     .js-plotly-plot .legendtext {
         font-family: "Anek Devanagari", Arial, sans-serif !important;
@@ -9481,7 +8365,6 @@ def inject_full_tab_responsive_css():
         font-weight: 750 !important;
         letter-spacing: -0.01em !important;
     }
-
     /* ---------- Plotly: responsive legends without changing legend location ---------- */
     div[data-testid="stPlotlyChart"],
     .stPlotlyChart,
@@ -9493,16 +8376,13 @@ def inject_full_tab_responsive_css():
         overflow: visible !important;
         box-sizing: border-box !important;
     }
-
     .js-plotly-plot .legend text {
         font-family: "Anek Devanagari", Arial, sans-serif !important;
         font-size: clamp(9px, 1.1vw, 11px) !important;
     }
-
     .js-plotly-plot .legendtoggle {
         cursor: pointer !important;
     }
-
     /* ---------- KPI cards: equal height and visible descriptions ---------- */
     .eusee-kpi-card {
         height: 190px !important;
@@ -9514,7 +8394,6 @@ def inject_full_tab_responsive_css():
         flex-direction: column !important;
         justify-content: space-between !important;
     }
-
     .eusee-kpi-note {
         display: block !important;
         white-space: normal !important;
@@ -9523,87 +8402,72 @@ def inject_full_tab_responsive_css():
         line-height: 1.32 !important;
         min-height: 28px !important;
     }
-
     .eusee-donut-layout {
         grid-template-columns: minmax(70px, 78px) minmax(0, 1fr) !important;
         align-items: center !important;
         min-width: 0 !important;
     }
-
     .eusee-breakdown-row {
         grid-template-columns: 10px minmax(0, 1fr) minmax(34px, 42px) minmax(36px, 46px) !important;
     }
-
     .eusee-breakdown-label {
         min-width: 0 !important;
     }
-
     /* ---------- Tables and dataframes ---------- */
     div[data-testid="stDataFrame"] {
         width: 100% !important;
         max-width: 100% !important;
         overflow: auto !important;
     }
-
     iframe,
     canvas,
     svg {
         max-width: 100% !important;
     }
-
     /* ---------- Tablet: preserve side-by-side layout where Streamlit columns fit ---------- */
     @media (max-width: 1100px) {
         .main .block-container {
             padding-left: 1rem !important;
             padding-right: 1rem !important;
         }
-
         div[data-testid="stTabs"] div[role="tablist"] {
             gap: 5px !important;
             grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)) !important;
         }
-
         div[data-testid="stTabs"] button[role="tab"] {
             font-size: 10.5px !important;
             padding-left: 6px !important;
             padding-right: 6px !important;
         }
-
         .eusee-kpi-card {
             height: 200px !important;
             min-height: 200px !important;
         }
-
         .eusee-donut-layout {
             grid-template-columns: 68px minmax(0, 1fr) !important;
             gap: 7px !important;
         }
-
         .eusee-donut {
             width: 66px !important;
             height: 66px !important;
         }
     }
-
     /* ---------- Small screens only: stack Streamlit columns ---------- */
     @media (max-width: 640px) {
         div[data-testid="stHorizontalBlock"] {
             flex-wrap: wrap !important;
             gap: 0.8rem !important;
         }
-
         div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
             flex: 1 1 100% !important;
             width: 100% !important;
             min-width: 100% !important;
             max-width: 100% !important;
         }
-
         div[data-testid="stTabs"] div[role="tablist"] {
             grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
             gap: 6px !important;
         }
-
         div[data-testid="stTabs"] button[role="tab"] {
             height: 32px !important;
             min-height: 32px !important;
@@ -9611,57 +8475,47 @@ def inject_full_tab_responsive_css():
             font-size: 10.5px !important;
             padding: 5px 7px !important;
         }
-
         .eusee-kpi-card {
             height: 190px !important;
             min-height: 190px !important;
             padding: 13px 14px 12px 14px !important;
         }
-
         .eusee-donut-layout {
             grid-template-columns: 82px minmax(0, 1fr) !important;
         }
-
         .eusee-donut {
             width: 76px !important;
             height: 76px !important;
         }
     }
-
     /* ---------- Very small phones ---------- */
     @media (max-width: 430px) {
         .main .block-container {
             padding-left: 0.7rem !important;
             padding-right: 0.7rem !important;
         }
-
         .eusee-donut-layout {
             grid-template-columns: 1fr !important;
             justify-items: center !important;
             gap: 10px !important;
         }
-
         .eusee-breakdown-list {
             width: 100% !important;
         }
-
         .eusee-kpi-value {
             font-size: 30px !important;
         }
     }
     </style>
     """, unsafe_allow_html=True)
-
 def apply_responsive_plotly_layout(fig, *, legend_bottom=False):
     """Make Plotly charts responsive while preserving each chart's original legend location."""
     if fig is None:
         return fig
-
     try:
         current_margin = fig.layout.margin.to_plotly_json() if fig.layout.margin else {}
     except Exception:
         current_margin = {}
-
     try:
         fig.update_layout(
             autosize=True,
@@ -9678,7 +8532,6 @@ def apply_responsive_plotly_layout(fig, *, legend_bottom=False):
         )
     except Exception:
         pass
-
     # Preserve existing x/y/orientation. Only make legend text and boxes adaptive.
     try:
         existing_legend = fig.layout.legend.to_plotly_json() if fig.layout.legend else {}
@@ -9696,20 +8549,15 @@ def apply_responsive_plotly_layout(fig, *, legend_bottom=False):
         fig.update_layout(legend=existing_legend)
     except Exception:
         pass
-
     # Do not set legend_entrywidth: fixed entry widths create large gaps between legend labels.
     # Long labels keep their native Plotly spacing and are handled by smaller font + compact itemwidth.
-
     try:
         fig.update_xaxes(automargin=True, tickfont=dict(size=10), title_standoff=8)
         fig.update_yaxes(automargin=True, tickfont=dict(size=10), title_standoff=8)
     except Exception:
         pass
-
     return fig
-
 inject_full_tab_responsive_css()
-
 # ---------------- COMPACT TAB + PROFESSIONAL LEGEND FINAL OVERRIDE ----------------
 def inject_compact_tabs_and_legend_ux():
     """Final UI polish: all tabs visible without horizontal scrolling; compact legends preserve original placement."""
@@ -9779,10 +8627,7 @@ def inject_compact_tabs_and_legend_ux():
     }
     </style>
     """, unsafe_allow_html=True)
-
 inject_compact_tabs_and_legend_ux()
-
-
 # ---------------- FINAL MOBILE RESPONSIVE HARDENING ----------------
 def inject_final_mobile_responsive_hardening() -> None:
     """Final cascade-level safeguards for phones, tablets, and narrow browser windows."""
@@ -9793,7 +8638,6 @@ def inject_final_mobile_responsive_hardening() -> None:
         *, *::before, *::after {
             box-sizing: border-box;
         }
-
         html, body, .stApp,
         [data-testid="stAppViewContainer"],
         [data-testid="stAppViewBlockContainer"],
@@ -9802,13 +8646,11 @@ def inject_final_mobile_responsive_hardening() -> None:
             max-width: 100%;
             overflow-x: clip !important;
         }
-
         .main .block-container {
             width: min(100%, 1500px) !important;
             padding-left: clamp(.70rem, 2.2vw, 1.50rem) !important;
             padding-right: clamp(.70rem, 2.2vw, 1.50rem) !important;
         }
-
         /* Prevent long labels, links and generated text from widening cards */
         .main p, .main span, .main div, .main a,
         section[data-testid="stSidebar"] p,
@@ -9817,27 +8659,22 @@ def inject_final_mobile_responsive_hardening() -> None:
             overflow-wrap: anywhere;
             word-break: normal;
         }
-
         img, video, canvas, svg, iframe {
             max-width: 100% !important;
         }
-
         img, video {
             height: auto !important;
         }
-
         /* Streamlit rows and columns */
         div[data-testid="stHorizontalBlock"] {
             width: 100% !important;
             max-width: 100% !important;
             align-items: stretch !important;
         }
-
         div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
             min-width: 0 !important;
             max-width: 100% !important;
         }
-
         /* Forms and controls */
         [data-testid="stTextInput"],
         [data-testid="stNumberInput"],
@@ -9852,13 +8689,11 @@ def inject_final_mobile_responsive_hardening() -> None:
             min-width: 0 !important;
             max-width: 100% !important;
         }
-
         [data-baseweb="select"],
         [data-baseweb="input"],
         [data-baseweb="textarea"] {
             max-width: 100% !important;
         }
-
         /* Keep native Streamlit/BaseWeb dropdown positioning and sizing.
            Only raise the portal above dashboard cards; do not set its position,
            width, transform, or listbox dimensions. Those are calculated by BaseWeb
@@ -9871,7 +8706,6 @@ def inject_final_mobile_responsive_hardening() -> None:
             box-sizing: border-box !important;
             overflow-x: hidden !important;
         }
-
         .stButton > button,
         .stDownloadButton > button {
             max-width: 100% !important;
@@ -9880,23 +8714,19 @@ def inject_final_mobile_responsive_hardening() -> None:
             min-height: 38px;
             height: auto !important;
         }
-
         /* Tabs remain usable without forcing the entire page wider */
         div[data-testid="stTabs"] {
             min-width: 0 !important;
             max-width: 100% !important;
         }
-
         div[data-testid="stTabs"] div[role="tablist"] {
             width: 100% !important;
             max-width: 100% !important;
         }
-
         div[data-testid="stTabs"] button[role="tab"] {
             min-width: 0 !important;
             max-width: 100% !important;
         }
-
         /* Charts and maps */
         div[data-testid="stPlotlyChart"],
         div[data-testid="stVegaLiteChart"],
@@ -9911,12 +8741,10 @@ def inject_final_mobile_responsive_hardening() -> None:
             min-width: 0 !important;
             max-width: 100% !important;
         }
-
         .js-plotly-plot .plotly .modebar {
             max-width: calc(100% - 8px) !important;
             flex-wrap: wrap !important;
         }
-
         /* Tables scroll inside their own container */
         div[data-testid="stDataFrame"],
         div[data-testid="stTable"] {
@@ -9926,13 +8754,11 @@ def inject_final_mobile_responsive_hardening() -> None:
             overflow-x: auto !important;
             -webkit-overflow-scrolling: touch;
         }
-
         div[data-testid="stDataFrame"] [role="grid"] {
             max-width: 100% !important;
             overflow: auto !important;
             -webkit-overflow-scrolling: touch;
         }
-
         /* Generic dashboard cards and custom HTML containers */
         .classic-filter-header,
         .classic-filter-status,
@@ -9947,45 +8773,37 @@ def inject_final_mobile_responsive_hardening() -> None:
             min-width: 0 !important;
             max-width: 100% !important;
         }
-
         .executive-table-header,
         .executive-table-status,
         .data-preview-toolbar {
             flex-wrap: wrap !important;
         }
-
         .executive-metric-grid {
             grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)) !important;
         }
-
         /* Tablet */
         @media (max-width: 900px) {
             header[data-testid="stHeader"] {
                 height: 44px !important;
                 min-height: 44px !important;
             }
-
             .main .block-container {
                 padding-top: .65rem !important;
             }
-
             .executive-table-header,
             .executive-table-status,
             .data-preview-toolbar {
                 flex-direction: column !important;
                 align-items: stretch !important;
             }
-
             .data-preview-pill-row {
                 justify-content: flex-start !important;
             }
-
             .eusee-kpi-card {
                 height: auto !important;
                 min-height: 0 !important;
             }
         }
-
         /* Phones */
         @media (max-width: 640px) {
             .main .block-container {
@@ -9993,48 +8811,40 @@ def inject_final_mobile_responsive_hardening() -> None:
                 padding-right: .65rem !important;
                 padding-bottom: 5.5rem !important;
             }
-
             section[data-testid="stSidebar"] {
                 width: min(92vw, 360px) !important;
                 max-width: 92vw !important;
             }
-
             div[data-testid="stHorizontalBlock"] {
                 flex-direction: column !important;
                 flex-wrap: nowrap !important;
                 gap: .70rem !important;
             }
-
             div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
                 flex: 1 1 100% !important;
                 width: 100% !important;
                 min-width: 0 !important;
                 max-width: 100% !important;
             }
-
             /* Collapse custom inline flex/grid layouts that lack dedicated classes */
             .main [style*="display:flex"],
             .main [style*="display: flex"] {
                 max-width: 100% !important;
                 flex-wrap: wrap !important;
             }
-
             .main [style*="display:grid"],
             .main [style*="display: grid"] {
                 max-width: 100% !important;
                 grid-template-columns: minmax(0, 1fr) !important;
             }
-
             .main [style*="width:"][style*="px"],
             .main [style*="min-width:"][style*="px"] {
                 min-width: 0 !important;
                 max-width: 100% !important;
             }
-
             div[data-testid="stTabs"] div[role="tablist"] {
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
             }
-
             div[data-testid="stTabs"] button[role="tab"] {
                 min-height: 36px !important;
                 height: auto !important;
@@ -10044,58 +8854,48 @@ def inject_final_mobile_responsive_hardening() -> None:
                 line-height: 1.12 !important;
                 text-overflow: clip !important;
             }
-
             .animated-title {
                 font-size: clamp(24px, 9vw, 34px) !important;
                 line-height: 1.05 !important;
             }
-
             .animated-subtitle {
                 font-size: 12px !important;
                 line-height: 1.35 !important;
             }
-
             .executive-metric-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
             }
-
             .executive-table-shell,
             .map-intel-hero,
             .eusee-login-route-shell {
                 padding: 12px !important;
                 border-radius: 14px !important;
             }
-
             #eusee-collapsed-sidebar-label {
                 max-width: calc(100vw - 90px) !important;
                 overflow: hidden !important;
                 text-overflow: ellipsis !important;
             }
         }
-
         /* Very narrow phones */
         @media (max-width: 420px) {
             div[data-testid="stTabs"] div[role="tablist"] {
                 grid-template-columns: minmax(0, 1fr) !important;
             }
-
             .executive-metric-grid {
                 grid-template-columns: minmax(0, 1fr) !important;
             }
-
             .data-preview-pill-row {
                 display: grid !important;
                 grid-template-columns: minmax(0, 1fr) !important;
                 width: 100% !important;
             }
-
             .data-preview-pill,
             .executive-table-badge {
                 width: 100% !important;
                 white-space: normal !important;
                 text-align: center !important;
             }
-
             #eusee-collapsed-sidebar-label {
                 font-size: 0 !important;
                 width: 38px !important;
@@ -10103,14 +8903,12 @@ def inject_final_mobile_responsive_hardening() -> None:
                 padding: 0 !important;
                 justify-content: center !important;
             }
-
             #eusee-collapsed-sidebar-label::after {
                 content: "☰";
                 font-size: 17px;
                 line-height: 1;
             }
         }
-
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
                 scroll-behavior: auto !important;
@@ -10123,13 +8921,10 @@ def inject_final_mobile_responsive_hardening() -> None:
         """,
         unsafe_allow_html=True,
     )
-
 inject_final_mobile_responsive_hardening()
-
 # ---------------- FINAL RESPONSIVE TAB TEXT UX OVERRIDE ----------------
 def inject_final_responsive_tab_text_ux():
     """Final override for responsive Streamlit tabs.
-
     Purpose:
     - Keep all tab labels readable on desktop, tablet, and mobile.
     - Allow long labels such as "Negative Alerts Analysis" to wrap cleanly.
@@ -10144,7 +8939,6 @@ def inject_final_responsive_tab_text_ux():
         max-width: 100% !important;
         overflow: visible !important;
     }
-
     div[data-testid="stTabs"] div[role="tablist"],
     div[data-testid="stTabs"] [role="tablist"] {
         display: grid !important;
@@ -10160,12 +8954,10 @@ def inject_final_responsive_tab_text_ux():
         border-bottom: 1px solid #E8E2EF !important;
         scrollbar-width: none !important;
     }
-
     div[data-testid="stTabs"] div[role="tablist"]::-webkit-scrollbar,
     div[data-testid="stTabs"] [role="tablist"]::-webkit-scrollbar {
         display: none !important;
     }
-
     div[data-testid="stTabs"] button[role="tab"],
     div[data-testid="stTabs"] [role="tab"] {
         width: 100% !important;
@@ -10196,7 +8988,6 @@ def inject_final_responsive_tab_text_ux():
         justify-content: center !important;
         transition: background .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease !important;
     }
-
     div[data-testid="stTabs"] button[role="tab"] p,
     div[data-testid="stTabs"] [role="tab"] p,
     div[data-testid="stTabs"] button[role="tab"] span,
@@ -10212,7 +9003,6 @@ def inject_final_responsive_tab_text_ux():
         overflow-wrap: anywhere !important;
         word-break: normal !important;
     }
-
     div[data-testid="stTabs"] button[role="tab"]:hover,
     div[data-testid="stTabs"] [role="tab"]:hover {
         background: #F4EAF8 !important;
@@ -10220,7 +9010,6 @@ def inject_final_responsive_tab_text_ux():
         border-color: #E7D4F1 !important;
         box-shadow: inset 0 -3px 0 #660094, 0 2px 6px rgba(16,24,40,.045) !important;
     }
-
     div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
     div[data-testid="stTabs"] [role="tab"][aria-selected="true"] {
         background: linear-gradient(90deg, #660094 0%, #7A1FA2 100%) !important;
@@ -10228,14 +9017,12 @@ def inject_final_responsive_tab_text_ux():
         border-color: #660094 !important;
         box-shadow: inset 0 -3px 0 #FFDB58, 0 3px 9px rgba(102,0,148,.12) !important;
     }
-
     div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p,
     div[data-testid="stTabs"] [role="tab"][aria-selected="true"] p,
     div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] span,
     div[data-testid="stTabs"] [role="tab"][aria-selected="true"] span {
         color: #FFFFFF !important;
     }
-
     div[data-testid="stTabs"] div[role="tabpanel"],
     div[data-testid="stTabs"] [role="tabpanel"] {
         width: 100% !important;
@@ -10243,7 +9030,6 @@ def inject_final_responsive_tab_text_ux():
         overflow-x: hidden !important;
         padding-top: 10px !important;
     }
-
     /* Tablet: two-column tab grid with readable wrapped labels. */
     @media (max-width: 900px) {
         div[data-testid="stTabs"] div[role="tablist"],
@@ -10252,7 +9038,6 @@ def inject_final_responsive_tab_text_ux():
             gap: 7px !important;
             padding-bottom: 8px !important;
         }
-
         div[data-testid="stTabs"] button[role="tab"],
         div[data-testid="stTabs"] [role="tab"] {
             min-height: 44px !important;
@@ -10261,7 +9046,6 @@ def inject_final_responsive_tab_text_ux():
             line-height: 1.18 !important;
         }
     }
-
     /* Mobile: keep labels readable and prevent compressed/clipped tab text. */
     @media (max-width: 520px) {
         div[data-testid="stTabs"] div[role="tablist"],
@@ -10271,7 +9055,6 @@ def inject_final_responsive_tab_text_ux():
             position: relative !important;
             top: auto !important;
         }
-
         div[data-testid="stTabs"] button[role="tab"],
         div[data-testid="stTabs"] [role="tab"] {
             min-height: 40px !important;
@@ -10280,7 +9063,6 @@ def inject_final_responsive_tab_text_ux():
             border-radius: 12px !important;
         }
     }
-
     /* Very narrow devices: still no ellipsis, but slightly tighter spacing. */
     @media (max-width: 360px) {
         div[data-testid="stTabs"] button[role="tab"],
@@ -10293,11 +9075,9 @@ def inject_final_responsive_tab_text_ux():
     </style>
     """, unsafe_allow_html=True)
 inject_final_responsive_tab_text_ux()
-
 # ---------------- FINAL TOP TAB SPACING OVERRIDE ----------------
 def inject_final_top_tab_spacing_override():
     """Final override to remove dead space above the main dashboard tabs.
-
     This is intentionally loaded after all tab styling functions because earlier
     responsive tab CSS reintroduces padding/margins around the Streamlit tab bar.
     It only changes vertical spacing around the tabs, not tab behavior, filters,
@@ -10313,12 +9093,10 @@ def inject_final_top_tab_spacing_override():
         padding-bottom: 0rem !important;
         line-height: 1.02 !important;
     }
-
     .animated-divider {
         margin-top: 0rem !important;
         margin-bottom: 0.08rem !important;
     }
-
     .animated-subtitle {
         margin-top: 0rem !important;
         margin-bottom: 2.5rem !important;
@@ -10326,18 +9104,15 @@ def inject_final_top_tab_spacing_override():
         padding-bottom: 0rem !important;
         line-height: 1.25 !important;
     }
-
     /* Pull Streamlit tabs directly upward under the subtitle. */
     div[data-testid="stTabs"] {
         margin-top: -1.35rem !important;
         padding-top: 0rem !important;
     }
-
     div[data-testid="stTabs"] > div {
         margin-top: 0rem !important;
         padding-top: 0rem !important;
     }
-
     /* Put tab buttons at the top edge of the tabs container. */
     div[data-testid="stTabs"] div[role="tablist"],
     div[data-testid="stTabs"] [role="tablist"] {
@@ -10346,14 +9121,12 @@ def inject_final_top_tab_spacing_override():
         margin-bottom: 0.12rem !important;
         padding-bottom: 0.12rem !important;
     }
-
     /* Remove the default gap between tab buttons and tab panel content. */
     div[data-testid="stTabs"] div[role="tabpanel"],
     div[data-testid="stTabs"] [role="tabpanel"] {
         margin-top: 0rem !important;
         padding-top: 0rem !important;
     }
-
     /* Remove empty iframe/component wrappers that can create invisible gaps. */
     .main .block-container iframe[width="0"],
     .main .block-container iframe[height="0"],
@@ -10369,7 +9142,6 @@ def inject_final_top_tab_spacing_override():
     </style>
     """, unsafe_allow_html=True)
 inject_final_top_tab_spacing_override()
-
 # ---------------- FINAL LEGEND COLOR + SPACING FIX ----------------
 def inject_plotly_legend_color_spacing_fix():
     """Preserve Plotly legend color swatches and tighten label spacing without relocating legends."""
@@ -10404,8 +9176,6 @@ def inject_plotly_legend_color_spacing_fix():
     </style>
     """, unsafe_allow_html=True)
 inject_plotly_legend_color_spacing_fix()
-
-
 def render_dashboard_plotly_chart(
     fig,
     *,
@@ -10427,12 +9197,10 @@ def render_dashboard_plotly_chart(
     permission_label=None,
 ):
     target = container if container is not None else st
-
     if permission_key and not can_render_feature(permission_key):
         # Hide restricted plots completely instead of displaying the
         # "Restricted feature" access panel.
         return None
-
     # Keep title and info badge inside the Plotly chart area
     if show_title_tooltip and chart_info:
         try:
@@ -10445,10 +9213,8 @@ def render_dashboard_plotly_chart(
             )
         except Exception:
             pass
-
     # Apply one consistent premium visual treatment to every dashboard plot.
     current_title = title or fig.layout.title.text or ""
-
     fig = apply_classic_chart_theme(
         fig,
         title=current_title,
@@ -10458,9 +9224,7 @@ def render_dashboard_plotly_chart(
         if fig.layout.showlegend is not None
         else any(getattr(trace, "showlegend", True) for trace in fig.data),
     )
-
     fig = apply_responsive_plotly_layout(fig)
-
     # Preserve the left-aligned premium title after responsive adjustments.
     if current_title:
         fig.update_layout(
@@ -10479,7 +9243,6 @@ def render_dashboard_plotly_chart(
             ),
             margin=dict(t=94),
         )
-
     # Percentage methodology: show a small Plotly-native information icon.
     # The disclaimer appears only while the mouse is over the icon and
     # disappears automatically when the mouse leaves it.  A dedicated
@@ -10489,7 +9252,6 @@ def render_dashboard_plotly_chart(
         chart_meta = dict(fig.layout.meta or {})
     except Exception:
         chart_meta = {}
-
     if chart_meta.get("eusee_percentage_chart"):
         try:
             disclaimer = str(chart_meta.get(
@@ -10500,7 +9262,6 @@ def render_dashboard_plotly_chart(
                 disclaimer,
                 line_length=72,
             )
-
             # Use secondary hidden axes so the hover target is positioned in
             # normalized chart coordinates rather than depending on the
             # chart's categorical/numeric x/y scales.
@@ -10522,7 +9283,6 @@ def render_dashboard_plotly_chart(
                     visible=False,
                 ),
             )
-
             # Remove a previous tooltip trace if the figure is processed
             # more than once.
             tooltip_marker_name = "__eusee_percentage_tooltip__"
@@ -10530,7 +9290,6 @@ def render_dashboard_plotly_chart(
                 trace for trace in fig.data
                 if getattr(trace, "name", None) != tooltip_marker_name
             )
-
             fig.add_trace(
                 go.Scatter(
                     x=[0.965],
@@ -10574,22 +9333,18 @@ def render_dashboard_plotly_chart(
                     cliponaxis=False,
                 )
             )
-
             # Make the information marker a dedicated hover target without
             # changing the hover behaviour of the actual bars.
             fig.update_layout(hovermode="closest")
         except Exception:
             pass
-
     final_config = DEFAULT_PLOTLY_CONFIG.copy()
     if config:
         final_config.update(config)
-
     # Keep the modebar hidden consistently unless a chart explicitly needs it.
     final_config["displayModeBar"] = "hover"
     final_config["scrollZoom"] = False
     final_config["displaylogo"] = False
-
     target.plotly_chart(
         fig,
         use_container_width=use_container_width,
@@ -10605,12 +9360,9 @@ if tab_overview is not None:
                        Explore how alerts are distributed across alert types, enabling environment principles, and time. <br> 
                        Use the global filters to refine the view and update the dashboard.
                 </div>
-              
                """,
                unsafe_allow_html=True,
            )
-        
-
         if has_permission("view_overview"):
             #st.subheader("Overview Metrics")
             if has_permission("view_coverage_monitored_countries"):
@@ -10620,7 +9372,6 @@ if tab_overview is not None:
             # dataframe. Use the shared category parser rather than str.split(",")
             # so category labels are not accidentally broken at embedded commas.
             df_clean = filtered_global.copy()
-
             if "enabling-principle" in df_clean.columns:
                 df_clean["enabling-principle"] = df_clean[
                     "enabling-principle"
@@ -10631,7 +9382,6 @@ if tab_overview is not None:
                     .astype("string")
                     .str.strip()
                 )
-
                 # Match source labels case-insensitively and tolerate whitespace
                 # differences in records returned by the date filter.
                 _principle_map_normalized = {
@@ -10647,7 +9397,6 @@ if tab_overview is not None:
                         )
                     )
                 )
-
                 # Retain valid principle records and aggregate only observed
                 # categories. This avoids empty categorical combinations
                 # suppressing the chart after a narrow date selection.
@@ -10655,7 +9404,6 @@ if tab_overview is not None:
                     df_clean["enabling-principle"].notna()
                     & df_clean["enabling-principle"].ne("")
                 ].copy()
-
                 a2 = (
                     df_clean.groupby(
                         ["enabling-principle", "alert-impact"],
@@ -10665,7 +9413,6 @@ if tab_overview is not None:
                     .size()
                     .reset_index(name="count")
                 )
-
                 _principle_rank = {
                     label: index
                     for index, label in enumerate(ENABLING_PRINCIPLE_ORDER)
@@ -10694,7 +9441,6 @@ if tab_overview is not None:
                 .nlargest(15)
                 .index
             )
-
             # Keep only those countries; percentages still use all-country total.
             a4 = (
                 filtered_global[
@@ -10704,7 +9450,6 @@ if tab_overview is not None:
                 .size()
                 .reset_index(name="count")
             )
-
             # Percentage of all alerts across all countries, while displaying only
             # the 15 countries with the highest alert counts.
             total_alerts_all_countries = len(filtered_global)
@@ -10713,7 +9458,6 @@ if tab_overview is not None:
                 a4["count"] / total_alerts_all_countries * 100,
                 0,
             )
-
             # Sort countries by their total counts
             country_order = (
                 filtered_global
@@ -10723,24 +9467,18 @@ if tab_overview is not None:
                 .sort_values(ascending=False)
                 .index
             )
-
             a4["alert-country"] = pd.Categorical(
                 a4["alert-country"],
                 categories=country_order,
                 ordered=True
             )
-
             a4 = a4.sort_values(
                 ["alert-country", "count"],
                 ascending=[True, False]
             )
-
             r1c1,r1c2 = st.columns(2)
             r2c1,r2c2 = st.columns(2)
-
-
             render_dashboard_plotly_chart(create_h_stacked_bar(a1,y="alert-type",x="count",color_col="alert-impact",title="Alert type distribution", horizontal=True, normalize_labels=True, show_percentage_disclaimer=False), plot_df=a1, visual_type="stacked bar chart", x_col="alert-type", group_col="alert-impact", dashboard_df=filtered_global, key="tab1_chart1", container=r1c1, permission_key="view_chart_overview_alert_type", permission_label="Overview alert type distribution")
-
             if a2.empty:
                 with r1c2:
                     st.info(
@@ -10758,7 +9496,6 @@ if tab_overview is not None:
                     normalize_labels=False,
                     show_percentage_disclaimer=False,
                 )
-
                 # Render chart in Streamlit with the info tooltip directly beside the title.
                 render_dashboard_plotly_chart(
                     fig12,
@@ -10772,9 +9509,7 @@ if tab_overview is not None:
                     permission_key="view_chart_overview_enabling_principles",
                     permission_label="Overview enabling-principle distribution",
                 )
-
             #r1c2.plotly_chart(create_h_stacked_bar(a2,y="enabling-principle",x="count",color_col="alert-impact",title="Alert distribution across enabling principles", horizontal=True),use_container_width=True,  key="tab1_chart2")
-
             #if is_privileged():
             fig_regions = create_h_stacked_bar(
                 a3,
@@ -10801,7 +9536,6 @@ if tab_overview is not None:
                 permission_key="view_chart_overview_regions",
                 permission_label="Overview regional distribution",
             )
-
             fig_countries = create_h_stacked_bar(
                 a4,
                 y="alert-country",
@@ -10828,8 +9562,6 @@ if tab_overview is not None:
                 permission_key="view_chart_overview_countries",
                 permission_label="Overview country distribution",
             )
-
-    
             cols_rename_map  = {
                 "post_title": "Title of post",
                 "summary": "Event Summary",
@@ -10846,9 +9578,7 @@ if tab_overview is not None:
                 .loc[:, [c for c in cols_rename_map.keys() if c in filtered_global.columns]]
                 .rename(columns=cols_rename_map)
             )
-   
                 # ---------------- Tab two data preview ------------------
-
             if has_permission("view_data_table"):
                 render_professional_data_preview(
                     overview_table_df,
@@ -10858,26 +9588,20 @@ if tab_overview is not None:
                 )
             #else:
                 #st.info("Sign in with an authorized account to unlock additional detailed and disaggregated data.")   
-        
         # ---------------- Negative Events ----------------
         else:
             render_access_locked("Overview", "public-summary or viewer")
-
 if tab_negative is not None:
     with tab_negative:
-        
         st.markdown(
                     """
                         <div class="cfr-page-subtitle">
                             Explore patterns across negative alerts, including restrictive actors,mechanisms, and affected civil society actors.<br>
                             Use the global filters to refine the view and update the dashboard.
                         </div>
-                    
                     """,
                     unsafe_allow_html=True,
            )
-
-        
         st.markdown(
             f"""
             <div style="
@@ -10908,32 +9632,21 @@ if tab_negative is not None:
             """,
             unsafe_allow_html=True,
         )
-
-
         if has_permission("view_negative_alerts"):
             #st.subheader("Negative Alerts")
             # Filter negative events
             reactive_df = filtered_global[filtered_global['alert-impact'] == "Negative"].copy()
-
-
             if reactive_df.empty:
                 st.warning("No negative events available for the selected filters.")
-        
             else:
                 # Initialize Top-N selection in session state
                 if "neg_top_n" not in st.session_state:
                     st.session_state["neg_top_n"] = 5  # default Top 5
-            
                 # ---------------- SPELL OUT "VNSAs" ----------------
-   
                 reactive_df['Actor of repression'] = (reactive_df['Actor of repression'].astype(str).str.replace(r'\bVNSAs\b', 'Violent non-state actors', regex=True))
-        
                 # ---------------- SUMMARY CARDS ----------------
                 # Show totals BEFORE exploding multi-valued columns
-
                 safe_split = split_category_values
-
-        
                 # ---------------- EXPLODE MULTI-VALUED COLUMNS ----------------
                 cols_to_explode = [
                     "Actor of repression",
@@ -10941,16 +9654,12 @@ if tab_negative is not None:
                     "Mechanism of repression",
                     "Type of event"
                 ]
-
                 df_exploded = reactive_df.copy()
-
                 df_exploded = df_exploded[(df_exploded['Type of event'] != "Error")]
-
                 for col in cols_to_explode:
                     df_exploded[col] = df_exploded[col].apply(safe_split)
                     df_exploded = df_exploded.explode(col)
                     df_exploded[col] = df_exploded[col].astype(str).str.strip()
-
                 def cap_first(s):
                     if pd.isna(s):
                         return None
@@ -10958,13 +9667,10 @@ if tab_negative is not None:
                     if not s:
                         return None
                     return s[:1].upper() + s[1:]
-
                 def formatted_options(series):
                     s = series.dropna().astype(str).str.strip()
                     s = s[s.ne("")]
                     return sorted(s.map(cap_first).dropna().unique())
-    
-
                 # ---------------- NEGATIVE ALERTS FILTERS: ADMIN ONLY ----------------
                 # Empty selections preserve the full Negative Alerts dataset for
                 # viewers who are allowed to see the tab but not the filter panel.
@@ -10972,7 +9678,6 @@ if tab_negative is not None:
                 selected_subject_types = []
                 selected_mechanism_types = []
                 selected_event_types = []
-
                 if has_permission("view_negative_alert_filters"):
                     with st.expander("⚠️ Negative alerts filters", expanded=True):
                         st.markdown(
@@ -10988,9 +9693,7 @@ if tab_negative is not None:
                             """,
                             unsafe_allow_html=True,
                         )
-
                         neg_f1, neg_f2 = st.columns(2)
-
                         with neg_f1:
                             selected_actor_types = safe_multiselect(
                                 "Types of restrictive actors",
@@ -10998,14 +9701,12 @@ if tab_negative is not None:
                                 "selected_actor_types",
                                 sidebar=False,
                             )
-
                             selected_subject_types = safe_multiselect(
                                 "Types of civil society actors affected",
                                 formatted_options(df_exploded["Subject of repression"]),
                                 "selected_subject_types",
                                 sidebar=False,
                             )
-
                         with neg_f2:
                             selected_mechanism_types = safe_multiselect(
                                 "Types of restrictive mechanisms",
@@ -11013,7 +9714,6 @@ if tab_negative is not None:
                                 "selected_mechanism_types",
                                 sidebar=False,
                             )
-
                             selected_event_types = safe_multiselect(
                                 "Types of negative events",
                                 formatted_options(df_exploded["Type of event"]),
@@ -11031,18 +9731,14 @@ if tab_negative is not None:
                     all_filtered_df=filtered_global,
                     card_key="negative_events_summary"
                 )
-
                 #df_exploded['Subject of repression'] = df_exploded['Subject of repression'].apply(safe_split)
-
                 filtered_df= df_exploded[(df_exploded['Actor of repression'].apply(lambda x: contains_any(x, selected_actor_types))) &
                     (df_exploded['Subject of repression'].apply(lambda x: contains_any(x, selected_subject_types))) &
                     (df_exploded['Mechanism of repression'].apply(lambda x: contains_any(x, selected_mechanism_types))) &
                     (df_exploded['Type of event'].apply(lambda x: contains_any(x, selected_event_types)))
                 ]
-    
                 filtered_df1 = df_exploded.copy()
                 #filtered_df = reactive_df_updated.copy()
-    
                 # ============================================================
                 # CANONICALIZE BEFORE GROUPING
                 # ============================================================
@@ -11055,18 +9751,13 @@ if tab_negative is not None:
                 #   Physical Violence
                 # from becoming separate groups.
                 # ============================================================
-
                 def canonical_chart_label(value, column):
                     if pd.isna(value):
                         return ""
-
                     value = str(value).strip()
-
                     if not value:
                         return ""
-
                     value = re.sub(r"\s+", " ", value).strip()
-
                     protected_match = next(
                         (label for label in PROTECTED_CLASSIFICATION_LABELS
                          if value.casefold() == label.casefold()),
@@ -11074,15 +9765,12 @@ if tab_negative is not None:
                     )
                     if protected_match:
                         return protected_match
-
                     if not value:
                         return ""
-
                     # Merge case variants while retaining the requested
                     # display convention: only the first letter uppercase.
                     value = value.lower()
                     return value[0].upper() + value[1:]
-
                 # ---------------- ACTOR OF REPRESSION ----------------
                 tab2_actor = reactive_df_updated.assign(
                     **{
@@ -11091,7 +9779,6 @@ if tab_negative is not None:
                             .apply(safe_split)
                     }
                 ).explode("Actor of repression")
-
                 tab2_actor["Actor of repression"] = (
                     tab2_actor["Actor of repression"]
                     .apply(
@@ -11102,7 +9789,6 @@ if tab_negative is not None:
                             )
                     )
                 )
-
                 m1 = (
                     tab2_actor
                     .groupby(
@@ -11111,7 +9797,6 @@ if tab_negative is not None:
                     .size()
                     .reset_index(name="count")
                 )
-
                 # ---------------- SUBJECT OF REPRESSION ----------------
                 tab2_subj = (
                     reactive_df_updated
@@ -11124,7 +9809,6 @@ if tab_negative is not None:
                     )
                     .explode("Subject of repression")
                 )
-
                 tab2_subj["Subject of repression"] = (
                     tab2_subj["Subject of repression"]
                     .apply(
@@ -11135,7 +9819,6 @@ if tab_negative is not None:
                             )
                     )
                 )
-
                 m2 = (
                     tab2_subj
                     .groupby(
@@ -11144,7 +9827,6 @@ if tab_negative is not None:
                     .size()
                     .reset_index(name="count")
                 )
-
                 # ---------------- MECHANISM OF REPRESSION ----------------
                 tab2_mech = reactive_df_updated.assign(
                     **{
@@ -11153,7 +9835,6 @@ if tab_negative is not None:
                             .apply(safe_split)
                     }
                 ).explode("Mechanism of repression")
-
                 tab2_mech["Mechanism of repression"] = (
                     tab2_mech["Mechanism of repression"]
                     .apply(
@@ -11164,7 +9845,6 @@ if tab_negative is not None:
                             )
                     )
                 )
-
                 m3 = (
                     tab2_mech
                     .groupby(
@@ -11173,7 +9853,6 @@ if tab_negative is not None:
                     .size()
                     .reset_index(name="count")
                 )
-
                 # ---------------- TYPE OF EVENT ----------------
                 tab2_type = reactive_df_updated.assign(
                     **{
@@ -11182,7 +9861,6 @@ if tab_negative is not None:
                             .apply(safe_split)
                     }
                 ).explode("Type of event")
-
                 tab2_type["Type of event"] = (
                     tab2_type["Type of event"]
                     .apply(
@@ -11193,7 +9871,6 @@ if tab_negative is not None:
                             )
                     )
                 )
-
                 m4 = (
                     tab2_type
                     .groupby(
@@ -11202,36 +9879,27 @@ if tab_negative is not None:
                     .size()
                     .reset_index(name="count")
                 )
-
                 tab2_alert = reactive_df_updated.assign(**{"alert-type": reactive_df_updated["alert-type"].str.split(",")}).explode("alert-type")
                 tab2_alert["alert-type"] = tab2_alert["alert-type"].str.strip()
                 m5 = tab2_alert.groupby(["alert-type","alert-impact"]).size().reset_index(name='count')
-    
                 tab2_enabling_principle = reactive_df_updated.assign(**{"enabling-principle": reactive_df_updated["enabling-principle"].str.split(",")}).explode("enabling-principle")
                 tab2_enabling_principle["enabling-principle"] = tab2_enabling_principle["enabling-principle"].str.strip().map(ENABLING_PRINCIPLE_LABEL_MAP)
                 tab2_enabling_principle["enabling_principle"] = pd.Categorical(tab2_enabling_principle["enabling-principle"],categories=ENABLING_PRINCIPLE_ORDER,ordered=True)
                 m6 = tab2_enabling_principle.groupby(["enabling-principle","alert-impact"]).size().reset_index(name='count').sort_values("enabling-principle",ascending=False)
-    
                 # ---------------- BAR CHARTS ----------------
                 r1c1, r1c2, r1c3 = st.columns(3)
                 r2c1, r2c2, r2c3 = st.columns(3)
-
-    
                 render_dashboard_plotly_chart(create_bar_chart(m1, "Actor of repression", "count", title="Types of restrictive actors", horizontal=True, normalize_labels=True, percentage_denominator=len(reactive_df_updated)), plot_df=m1, visual_type="bar chart", x_col="Actor of repression", group_col="alert-impact", dashboard_df=reactive_df_updated, key="tab2_chart1", container=r1c1, permission_key="view_chart_negative_restrictive_actors", permission_label="Restrictive actors chart")
                 render_dashboard_plotly_chart(create_bar_chart(m2, "Subject of repression", "count", title="Types of civil society actors affected", horizontal=True, normalize_labels=True, percentage_denominator=len(reactive_df_updated)), plot_df=m2, visual_type="bar chart", x_col="Subject of repression", group_col="alert-impact", dashboard_df=reactive_df_updated, key="tab2_chart2", container=r1c2, permission_key="view_chart_negative_affected_actors", permission_label="Civil society actors affected chart")
                 render_dashboard_plotly_chart(create_bar_chart(m3, "Mechanism of repression", "count", title="Types of restrictive mechanisms", horizontal=True, normalize_labels=True, percentage_denominator=len(reactive_df_updated)), plot_df=m3, visual_type="bar chart", x_col="Mechanism of repression", group_col="alert-impact", dashboard_df=reactive_df_updated, key="tab2_chart3", container=r1c3, permission_key="view_chart_negative_restrictive_mechanisms", permission_label="Restrictive mechanisms chart")
                 render_dashboard_plotly_chart(create_bar_chart(m4, "Type of event", "count", title="Types of negative events <span style='display:inline-block; background-color:#F5F0FF; border:1px solid #D8C4F7 !important; border-radius:5px; padding:3px 10px; color:#6B21A8; font-size:12px; font-weight:700; letter-spacing:0.4px; vertical-align:middle'>BETA</span>", horizontal=True, normalize_labels=True, percentage_denominator=len(reactive_df_updated)), plot_df=m4, visual_type="bar chart", x_col="Type of event", group_col="alert-impact", dashboard_df=reactive_df_updated, key="tab2_chart4", container=r2c1, permission_key="view_chart_negative_event_types", permission_label="Negative event types chart")
                 render_dashboard_plotly_chart(create_bar_chart(m5, "alert-type", "count", title="Distribution of negative alert types", horizontal=True, normalize_labels=True, percentage_denominator=len(reactive_df_updated)), plot_df=m5, visual_type="bar chart", x_col="alert-type", group_col="alert-impact", dashboard_df=reactive_df_updated, key="tab2_chart5", container=r2c2, permission_key="view_chart_negative_alert_types", permission_label="Negative alert types chart")
                 render_dashboard_plotly_chart(create_bar_chart(m6, "enabling-principle", "count", title="Negative alert distribution across enabling principles", horizontal=True, normalize_labels=False, percentage_denominator=len(reactive_df_updated)),plot_df=m6,visual_type="bar chart",x_col="enabling-principle",group_col="alert-impact",dashboard_df=reactive_df_updated,key="tab2_chart6",container=r2c3, permission_key="view_chart_negative_enabling_principles",permission_label="Negative enabling-principle distribution")
-             
-
-              
                 # ---------------- ANALYTICAL FLOW PANEL ----------------
                 if has_permission("view_analytical_flow_panel"):
                     render_analytical_flow_panel(filtered_df)
                 #else:
                     #st.info("Analytical Flow Panel is disabled for your current access level.")
-
                 cols_to_keep = {
                     "post_title": "Title of post",
                     "creation_date": "Date of submission",                    
@@ -11259,13 +9927,11 @@ if tab_negative is not None:
                     ].copy()
                 else:
                     negative_table_df = negative_table_df.iloc[0:0].copy()
-
                 negative_table_preview = (
                     negative_table_df
                     .loc[:, negative_table_df.columns.intersection(cols_to_keep.keys())]
                     .rename(columns=cols_to_keep)
                 )
-        
                 # ---------------- Tab two data preview ----------------
                 if has_permission("view_data_table"):
                     render_professional_data_preview(
@@ -11273,23 +9939,17 @@ if tab_negative is not None:
                         title="Search and export EU SEE alerts",
                         key="negative_summary_data_preview",
                     )
-           
                 # ---------------- TAB 3 (MAP) ----------------
         else:
             render_access_locked("Negative Alerts", "privileged")
-
 if tab_map is not None:
     with tab_map:
-
         if has_permission("view_maps"):
-
             if has_permission("view_maps"):
                 # ---------------- PREMIUM GEOSPATIAL INTELLIGENCE TAB ----------------
                 if has_permission("view_coverage_monitored_countries"):
                     render_summary_cards(filtered_global, card_key="map_summary")
-
                 MAP_FONT = PLOTLY_FONT_FAMILY
-
                 st.markdown("""
                 <style>
                 .map-page-shell {
@@ -11780,20 +10440,16 @@ if tab_map is not None:
                 }
                 </style>
                 """, unsafe_allow_html=True)
-
                 st.markdown('<div class="map-page-shell">', unsafe_allow_html=True)
-
                 geo_file_candidates = [
                     Path("/exports") / "countries.geojson",
                     Path.cwd() / "exports" / "countries.geojson",
                     Path.cwd() / "exports" / "countriess.geojson",  # legacy typo fallback
                 ]
                 geo_file = next((p for p in geo_file_candidates if p.exists()), None)
-
                 if geo_file is not None and geo_file.exists():
                     with open(geo_file, encoding="utf-8") as f:
                         countries_gj = json.load(f)
-
                     # ---------------- Base map data and intelligence metrics ----------------
                     stats = (
                         filtered_global
@@ -11808,21 +10464,17 @@ if tab_map is not None:
                         )
                         .reset_index()
                     )
-
                     geo_iso3 = {
                         str(f.get("properties", {}).get("ISO3166-1-Alpha-3", "")).strip()
                         for f in countries_gj.get("features", [])
                     }
                     geo_iso3 = {x for x in geo_iso3 if x and x.lower() != "none"}
-
                     df_map = stats[
                         stats["iso_alpha3"].notna()
                         & stats["iso_alpha3"].astype(str).isin(geo_iso3)
                     ].copy()
-
                     for c in ["total_alerts", "negative_alerts", "positive_alerts", "context_to_watch_alerts"]:
                         df_map[c] = pd.to_numeric(df_map[c], errors="coerce").fillna(0).astype(int)
-
                     df_map["perc_negative"] = np.where(
                         df_map["total_alerts"] > 0,
                         (df_map["negative_alerts"] / df_map["total_alerts"] * 100).round(1),
@@ -11835,7 +10487,6 @@ if tab_map is not None:
                         bins=[-1, 20, 45, 70, float("inf")],
                         labels=["Watch", "Moderate", "High", "Very high"]
                     ).astype(str)
-
                     total_filtered_records = int(len(filtered_global)) if filtered_global is not None else 0
                     total_mapped = int(df_map["total_alerts"].sum()) if not df_map.empty else 0
                     unmapped_alerts = max(total_filtered_records - total_mapped, 0)
@@ -11849,7 +10500,6 @@ if tab_map is not None:
                     mapped_negative = int(df_map["negative_alerts"].sum()) if not df_map.empty else 0
                     mapped_positive = int(df_map["positive_alerts"].sum()) if not df_map.empty else 0
                     mapped_context = int(df_map["context_to_watch_alerts"].sum()) if not df_map.empty else 0
-
                     if mapped_negative >= max(mapped_positive, mapped_context):
                         dominant_signal = "Negative alerts are the dominant mapped signal"
                         dominant_next_step = "prioritize restrictive-event pathways and review affected actors."
@@ -11859,9 +10509,7 @@ if tab_map is not None:
                     else:
                         dominant_signal = "Context-to-watch alerts are the dominant mapped signal"
                         dominant_next_step = "monitor emerging situations before they shift into restrictive or enabling events."
-
                     priority_share = round(((very_high_count + high_count) / mapped_countries) * 100, 1) if mapped_countries else 0
-
                     unmapped_meta = sorted(
                         set(stats.loc[stats["iso_alpha3"].isna(), "alert-country"].dropna().astype(str))
                     )
@@ -11869,7 +10517,6 @@ if tab_map is not None:
                         set(stats.loc[stats["iso_alpha3"].notna(), "alert-country"].astype(str))
                         - set(df_map["alert-country"].astype(str))
                     )
-
                     # Render the Geographic Overview panel through an HTML component.
                     # This prevents Streamlit from displaying the HTML markup as raw text.
                     components.html(
@@ -11882,7 +10529,6 @@ if tab_map is not None:
                             font-family: "Anek Devanagari", Arial, sans-serif;
                             overflow-x: hidden;
                         }}
-
                         .map-intel-hero {{
                             background:
                                 radial-gradient(circle at top right, rgba(102,0,148,.07), transparent 35%),
@@ -11893,7 +10539,6 @@ if tab_map is not None:
                             box-shadow: 0 14px 34px rgba(16,24,40,.06);
                             box-sizing: border-box;
                         }}
-
                         .map-hero-top {{
                             display: flex;
                             justify-content: space-between;
@@ -11901,7 +10546,6 @@ if tab_map is not None:
                             gap: 16px;
                             margin-bottom: 16px;
                         }}
-
                         .map-intel-eyebrow {{
                             color: #660094;
                             font-size: 10px;
@@ -11910,7 +10554,6 @@ if tab_map is not None:
                             text-transform: uppercase;
                             margin-bottom: 5px;
                         }}
-
                         .map-intel-title {{
                             color: #101828;
                             font-family: "Anek Devanagari", Arial, sans-serif;
@@ -11920,14 +10563,12 @@ if tab_map is not None:
                             line-height: 1.18;
                             margin-bottom: 7px;
                         }}
-
                         .map-intel-subtitle {{
                             color: #667085;
                             font-size: 12px;
                             line-height: 1.55;
                             max-width: 850px;
                         }}
-
                         .map-legend-chip {{
                             padding: 7px 12px;
                             border-radius: 999px;
@@ -11938,14 +10579,12 @@ if tab_map is not None:
                             font-weight: 900;
                             white-space: nowrap;
                         }}
-
                         .map-overview-guide {{
                             display: grid;
                             grid-template-columns: minmax(300px, 1.05fr) minmax(360px, 1fr);
                             gap: 14px;
                             align-items: stretch;
                         }}
-
                         .map-guide-card {{
                             background: #FFFFFF;
                             border: 1px solid rgba(102,0,148,.12);
@@ -11953,21 +10592,18 @@ if tab_map is not None:
                             padding: 15px 16px;
                             box-shadow: 0 8px 18px rgba(45,0,85,.055);
                         }}
-
                         .map-guide-title {{
                             color: #23152F;
                             font-size: 12px;
                             font-weight: 950;
                             margin-bottom: 5px;
                         }}
-
                         .map-guide-sub {{
                             color: #667085;
                             font-size: 9.5px;
                             line-height: 1.45;
                             margin-bottom: 7px;
                         }}
-
                         .map-guide-step {{
                             display: grid;
                             grid-template-columns: 26px 1fr;
@@ -11976,12 +10612,10 @@ if tab_map is not None:
                             padding: 9px 0;
                             border-top: 1px solid #EEF0F4;
                         }}
-
                         .map-guide-step:first-of-type {{
                             border-top: none;
                             padding-top: 0;
                         }}
-
                         .map-guide-num {{
                             width: 24px;
                             height: 24px;
@@ -11995,25 +10629,21 @@ if tab_map is not None:
                             font-weight: 950;
                             box-shadow: 0 4px 9px rgba(102,0,148,.18);
                         }}
-
                         .map-guide-text {{
                             font-size: 9.5px;
                             color: #344054;
                             line-height: 1.45;
                             font-weight: 650;
                         }}
-
                         .map-guide-text b {{
                             color: #23152F;
                             font-weight: 950;
                         }}
-
                         .map-overview-stat-grid {{
                             display: grid;
                             grid-template-columns: repeat(3, minmax(0, 1fr));
                             gap: 9px;
                         }}
-
                         .map-overview-stat {{
                             background: #FFFFFF;
                             border: 1px solid #E8EAF0;
@@ -12021,7 +10651,6 @@ if tab_map is not None:
                             padding: 13px 14px;
                             box-shadow: 0 6px 14px rgba(17,24,39,.04);
                         }}
-
                         .map-overview-stat span {{
                             display: block;
                             color: #667085;
@@ -12031,7 +10660,6 @@ if tab_map is not None:
                             letter-spacing: .06em;
                             margin-bottom: 5px;
                         }}
-
                         .map-overview-stat strong {{
                             display: block;
                             color: #23152F;
@@ -12040,7 +10668,6 @@ if tab_map is not None:
                             line-height: 1.05;
                             margin-bottom: 5px;
                         }}
-
                         .map-overview-stat small {{
                             display: block;
                             color: #667085;
@@ -12048,7 +10675,6 @@ if tab_map is not None:
                             line-height: 1.35;
                             font-weight: 650;
                         }}
-
                         @media (max-width: 980px) {{
                             .map-hero-top {{
                                 flex-direction: column;
@@ -12057,7 +10683,6 @@ if tab_map is not None:
                                 grid-template-columns: 1fr;
                             }}
                         }}
-
                         @media (max-width: 620px) {{
                             .map-intel-hero {{
                                 padding: 15px;
@@ -12077,9 +10702,7 @@ if tab_map is not None:
                             color: #FFFFFF !important;
                             font-family: var(--eusee-font) !important;
                         }}
-
                         </style>
-
                         <div class="map-intel-hero">
                             <div class="map-hero-top">
                                 <div>
@@ -12092,7 +10715,6 @@ if tab_map is not None:
                                     </div>
                                 </div>
                             </div>
-
                             <div class="map-overview-guide">
                                 <div class="map-guide-card">
                                     <div class="map-guide-title">🧭 How to read this map</div>
@@ -12112,15 +10734,12 @@ if tab_map is not None:
                                         </div>
                                     </div>
                                 </div>
-
                             </div>
                         </div>
                         """,
                         height=315,
                         scrolling=False,
                     )
-
-                
                     if unmapped_meta or unmapped_geo:
                         issue_bits = []
                         if unmapped_meta:
@@ -12131,7 +10750,6 @@ if tab_map is not None:
                             f"""<div class="map-quality-strip"><span class="map-quality-pill">Data quality check</span><span class="map-quality-pill">{' | '.join(issue_bits)}</span></div>""",
                             unsafe_allow_html=True
                         )
-
                     # ---------------- Dynamic center and zoom ----------------
                     if not df_map.empty:
                         coords = []
@@ -12156,10 +10774,8 @@ if tab_map is not None:
                             center, zoom = {"lat": 10, "lon": 0}, 1.6
                     else:
                         center, zoom = {"lat": 10, "lon": 0}, 1.6
-
                     # ---------------- Enlarged full-width map workspace ----------------
                     st.markdown('<div class="map-layout-tight">', unsafe_allow_html=True)
-
                     if df_map.empty:
                         st.info("No mapped country records are available under the current filters.")
                     else:
@@ -12176,7 +10792,6 @@ if tab_map is not None:
                             center=center,
                             opacity=0.92,
                         )
-
                         fig.update_traces(
                             customdata=df_map[[
                                 "alert-country", "total_alerts", "negative_alerts", "positive_alerts",
@@ -12202,7 +10817,6 @@ if tab_map is not None:
                             marker_line_width=0.55,
                             marker_line_color="rgba(45,0,85,0.50)",
                         )
-
                         fig.update_layout(
                             margin={"r": 0, "t": 0, "l": 0, "b": 0},
                             height=720,
@@ -12226,7 +10840,6 @@ if tab_map is not None:
                             ),
                             font=dict(family=MAP_FONT, color="#FFFFFF"),
                         )
-
                         st.markdown('<div class="map-visual-card">', unsafe_allow_html=True)
                         render_dashboard_plotly_chart(
                             fig,
@@ -12241,14 +10854,10 @@ if tab_map is not None:
                             permission_label="Geospatial intelligence map",
                         )
                         st.markdown('</div>', unsafe_allow_html=True)
-
-
                     st.markdown('</div>', unsafe_allow_html=True)
                     st.markdown('</div>', unsafe_allow_html=True)
-
         else:
             render_access_locked("Visualization Map", "viewer or privileged")
-
 # ---------------- CFR ANALYSIS TAB ----------------
 if tab_cfr is not None:
     with tab_cfr:
@@ -12263,7 +10872,6 @@ if tab_cfr is not None:
                 cfr_tab_master = pd.read_csv(CFR_MASTER_CSV, low_memory=False)
             else:
                 cfr_tab_master = pd.DataFrame()
-
             if (
                 not cfr_tab_master.empty
                 and "Last Modified" in cfr_tab_master.columns
@@ -12281,7 +10889,6 @@ if tab_cfr is not None:
                 "Could not determine the CFR tab's latest date from the master dataset: %s",
                 exc,
             )
-
         if cfr_tab_date is not None:
             cfr_tab_display_date = cfr_tab_date.strftime("%d %B %Y")
             cfr_last_updated_html = f"""
@@ -12294,7 +10901,6 @@ if tab_cfr is not None:
             """
         else:
             cfr_last_updated_html = ""
-
         # Use st.html here rather than st.markdown so the badge is always
         # rendered as HTML and never displayed as literal markup/code.
         st.html(
@@ -12309,24 +10915,19 @@ if tab_cfr is not None:
             </div>
             """
         )
-
         if has_permission("view_overview"):
             render_cfr_analysis()
         else:
             render_access_locked("CFR Analysis", "viewer or privileged")
-
-
 if tab_manual is not None:
     with tab_manual:
         if has_permission("view_user_manual"):
             footer_image_path = BASE_DIR / "assets" / "footer_logo.png"
             footer_b64 = ""
-
             if footer_image_path.exists():
                 footer_b64 = base64.b64encode(
                     footer_image_path.read_bytes()
                 ).decode("utf-8")
-
             st.html(
                 textwrap.dedent("""
                 <style>
@@ -12338,7 +10939,6 @@ if tab_manual is not None:
                     padding: 5px 4px 10px 4px;
                     font-family: "Anek Devanagari", Arial, sans-serif;
                 }
-
                 .user-guide-intro {
                     max-width: 760px;
                     margin: 8px 0 28px 0;
@@ -12347,14 +10947,12 @@ if tab_manual is not None:
                     line-height: 1.45;
                     font-weight: 550;
                 }
-
                 .user-guide-grid {
                     display: grid;
                     grid-template-columns: minmax(0, 1.48fr) minmax(320px, 1fr);
                     gap: 20px;
                     align-items: start;
                 }
-
                 .user-guide-card {
                     background: #FFFFFF;
                     border: 1px solid #E7EAF1;
@@ -12363,12 +10961,10 @@ if tab_manual is not None:
                         0 8px 22px rgba(16, 24, 40, 0.045),
                         0 1px 3px rgba(16, 24, 40, 0.035);
                 }
-
                 .workflow-card {
                     padding: 14px 17px 12px 17px;
                     min-height: 414px;
                 }
-
                 .user-guide-card-title {
                     color: #182158;
                     font-size: 17px;
@@ -12376,7 +10972,6 @@ if tab_manual is not None:
                     font-weight: 950;
                     margin: 0;
                 }
-
                 .user-guide-title-line {
                     width: 64px;
                     height: 3px;
@@ -12384,7 +10979,6 @@ if tab_manual is not None:
                     border-radius: 999px;
                     background: #660094;
                 }
-
                 .user-guide-card-note {
                     color: #6B7280;
                     font-size: 10.5px;
@@ -12392,7 +10986,6 @@ if tab_manual is not None:
                     margin-bottom: 5px;
                     font-weight: 550;
                 }
-
                 .workflow-step {
                     display: grid;
                     grid-template-columns: 29px 42px minmax(0, 1fr);
@@ -12402,11 +10995,9 @@ if tab_manual is not None:
                     padding: 7px 0;
                     border-bottom: 1px solid #ECEEF4;
                 }
-
                 .workflow-step:last-of-type {
                     border-bottom: 0;
                 }
-
                 .workflow-number {
                     width: 25px;
                     height: 25px;
@@ -12420,7 +11011,6 @@ if tab_manual is not None:
                     font-weight: 950;
                     box-shadow: 0 3px 8px rgba(102, 0, 148, 0.18);
                 }
-
                 .workflow-icon {
                     width: 38px;
                     height: 38px;
@@ -12434,11 +11024,9 @@ if tab_manual is not None:
                     font-size: 18px;
                     line-height: 1;
                 }
-
                 .workflow-copy {
                     min-width: 0;
                 }
-
                 .workflow-title {
                     color: #222A57;
                     font-size: 12px;
@@ -12446,14 +11034,12 @@ if tab_manual is not None:
                     font-weight: 900;
                     margin-bottom: 2px;
                 }
-
                 .workflow-text {
                     color: #667085;
                     font-size: 10.7px;
                     line-height: 1.32;
                     font-weight: 520;
                 }
-
                 .citation-box {
                     margin: 8px 73px 0 73px;
                     padding: 9px 11px;
@@ -12463,17 +11049,14 @@ if tab_manual is not None:
                     font-size: 10.3px;
                     line-height: 1.35;
                 }
-
                 .citation-box strong {
                     color: #253B80;
                     font-weight: 900;
                 }
-
                 .user-guide-side {
                     display: grid;
                     gap: 14px;
                 }
-
                 .help-card {
                     display: grid;
                     grid-template-columns: 58px minmax(0, 1fr);
@@ -12485,7 +11068,6 @@ if tab_manual is not None:
                         radial-gradient(circle at 8% 48%, rgba(63, 105, 255, 0.08), transparent 30%),
                         linear-gradient(135deg, #FFFFFF 0%, #F8FBFF 100%);
                 }
-
                 .help-icon-wrap {
                     width: 52px;
                     height: 52px;
@@ -12497,7 +11079,6 @@ if tab_manual is not None:
                     border: 1px solid #D8E5FF;
                     box-shadow: inset 0 0 0 8px rgba(255, 255, 255, 0.65);
                 }
-
                 .help-icon {
                     width: 27px;
                     height: 27px;
@@ -12511,7 +11092,6 @@ if tab_manual is not None:
                     font-weight: 950;
                     line-height: 1;
                 }
-
                 .help-title {
                     color: #182158;
                     font-size: 15px;
@@ -12519,13 +11099,11 @@ if tab_manual is not None:
                     font-weight: 950;
                     margin-bottom: 5px;
                 }
-
                 .help-text {
                     color: #667085;
                     font-size: 10.8px;
                     line-height: 1.4;
                 }
-
                 .brand-card {
                     min-height: 203px;
                     padding: 18px 20px;
@@ -12533,7 +11111,6 @@ if tab_manual is not None:
                     align-items: center;
                     justify-content: center;
                 }
-
                 .brand-card img {
                     display: block;
                     width: 100%;
@@ -12542,7 +11119,6 @@ if tab_manual is not None:
                     max-height: 190px;
                     object-fit: contain;
                 }
-
                 .brand-fallback {
                     width: 100%;
                     min-height: 150px;
@@ -12554,52 +11130,42 @@ if tab_manual is not None:
                     font-weight: 950;
                     text-align: center;
                 }
-
                 @media (max-width: 980px) {
                     .user-guide-grid {
                         grid-template-columns: 1fr;
                     }
-
                     .workflow-card {
                         min-height: auto;
                     }
-
                     .user-guide-side {
                         grid-template-columns: 1fr 1fr;
                     }
                 }
-
                 @media (max-width: 700px) {
                     .user-guide-shell {
                         padding-top: 14px;
                     }
-
                     .user-guide-intro {
                         margin-bottom: 18px;
                         font-size: 12px;
                     }
-
                     .user-guide-side {
                         grid-template-columns: 1fr;
                     }
-
                     .workflow-step {
                         grid-template-columns: 27px 38px minmax(0, 1fr);
                         gap: 8px;
                     }
-
                     .workflow-icon {
                         width: 34px;
                         height: 34px;
                         font-size: 16px;
                     }
-
                     .citation-box {
                         margin-left: 0;
                         margin-right: 0;
                     }
                 }
-
                 @media (max-width: 430px) {
                     .workflow-card,
                     .help-card,
@@ -12607,19 +11173,15 @@ if tab_manual is not None:
                         padding-left: 12px;
                         padding-right: 12px;
                     }
-
                     .workflow-step {
                         grid-template-columns: 25px 1fr;
                     }
-
                     .workflow-icon {
                         display: none;
                     }
-
                     .help-card {
                         grid-template-columns: 48px 1fr;
                     }
-
                     .help-icon-wrap {
                         width: 44px;
                         height: 44px;
@@ -12628,16 +11190,13 @@ if tab_manual is not None:
                 </style>
                 """)
             )
-
             logo_html = (
                 f'<img src="data:image/png;base64,{footer_b64}" '
                 'alt="EU SEE and partner logos">'
                 if footer_b64
                 else '<div class="brand-fallback">EU SEE<br>Partner Network</div>'
             )
-
             st.divider()
-
             st.html(
                 textwrap.dedent(f"""
                 <div class="user-guide-shell">
@@ -12646,7 +11205,6 @@ if tab_manual is not None:
                         interpret the visualisations,<br> explore key patterns, review the
                         underlying data, and export results.
                     </div>
-
                     <div class="user-guide-grid">
                         <section class="user-guide-card workflow-card">
                             <div class="user-guide-card-title">Quick-start workflow</div>
@@ -12654,7 +11212,6 @@ if tab_manual is not None:
                             <div class="user-guide-card-note">
                                 Recommended steps for first-time users.
                             </div>
-
                             <div class="workflow-step">
                                 <div class="workflow-number">1</div>
                                 <div class="workflow-icon">▽</div>
@@ -12667,7 +11224,6 @@ if tab_manual is not None:
                                     </div>
                                 </div>
                             </div>
-
                             <div class="workflow-step">
                                 <div class="workflow-number">2</div>
                                 <div class="workflow-icon">▥</div>
@@ -12679,7 +11235,6 @@ if tab_manual is not None:
                                     </div>
                                 </div>
                             </div>
-
                             <div class="workflow-step">
                                 <div class="workflow-number">3</div>
                                 <div class="workflow-icon">⌁</div>
@@ -12692,7 +11247,6 @@ if tab_manual is not None:
                                     </div>
                                 </div>
                             </div>
-
                             <div class="workflow-step">
                                 <div class="workflow-number">4</div>
                                 <div class="workflow-icon">▤</div>
@@ -12704,7 +11258,6 @@ if tab_manual is not None:
                                     </div>
                                 </div>
                             </div>
-
                             <div class="workflow-step">
                                 <div class="workflow-number">5</div>
                                 <div class="workflow-icon">◌</div>
@@ -12717,13 +11270,11 @@ if tab_manual is not None:
                                     </div>
                                 </div>
                             </div>
-
                             <div class="citation-box">
                                 <strong>Suggested citation:</strong>
                                 EU SEE Dashboard, “[Name of visualisation]”, accessed [date].
                             </div>
                         </section>
-
                         <aside class="user-guide-side">
                             <section class="user-guide-card help-card">
                                 <div class="help-icon-wrap">
@@ -12737,7 +11288,6 @@ if tab_manual is not None:
                                     </div>
                                 </div>
                             </section>
-
                             <section class="user-guide-card brand-card">
                                 {logo_html}
                             </section>
@@ -12746,7 +11296,6 @@ if tab_manual is not None:
                 </div>
                 """)
             )
-
             # ============================================================
             # COMPLETE USER MANUAL — DOWNLOAD ONLY
             # Displayed immediately below the Need help? panel.
@@ -12754,7 +11303,6 @@ if tab_manual is not None:
             pdf_bytes, pdf_error = _read_pdf_bytes_cached(
                 str(USER_MANUAL_PATH)
             )
-
             if pdf_error:
                 st.warning(
                     "The PDF user manual is currently unavailable. "
@@ -12772,21 +11320,16 @@ if tab_manual is not None:
                 )
         else:
             render_access_locked("User Manual", "guest or higher")
-
 # ============================================================
 # EU SEE AI COPILOT — MODULAR DATASET-GROUNDED ASSISTANT
 # The chat engine, dataset tools, and conversation history live in
 # eusee_ai_copilot.py so this dashboard file remains maintainable.
 # ============================================================
-
 from eusee_ai_copilot import render_eusee_ai_copilot
-
-
 @st.fragment
 def _render_eusee_copilot_fragment() -> None:
     """Render the copilot in isolation so its controls do not rerun the dashboard."""
     _copilot_cfr_df = pd.DataFrame()
-
     # CFR source discovery and loading now run inside the fragment. This keeps
     # the data available when the chatbot opens, while avoiding dashboard-wide
     # reruns when the launcher, minimize, restore, expand, or close controls fire.
@@ -12818,7 +11361,6 @@ def _render_eusee_copilot_fragment() -> None:
                 )
         except Exception as _copilot_cfr_error:
             logging.warning("CFR dataset unavailable to AI Copilot: %s", _copilot_cfr_error)
-
     render_eusee_ai_copilot(
         dataframe=st.session_state.get("eusee_authoritative_dataset"),
         cfr_dataframe=_copilot_cfr_df,
@@ -12828,8 +11370,6 @@ def _render_eusee_copilot_fragment() -> None:
         or "gpt-4.1-mini",
         base_dir=BASE_DIR,
     )
-
-
 if is_authenticated():
     # The fragment reruns only this chatbot section after chatbot interactions.
     _render_eusee_copilot_fragment()

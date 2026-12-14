@@ -1834,8 +1834,17 @@ def _render_chat_body(dataframe, cfr_dataframe, can_use_ai: bool, api_key: str, 
     st.markdown(
         """
         <div style="padding:12px 8px;border-bottom:1px solid #EEF0F4;">
+          <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:4px;">
+            <span style="font-size:15px;font-weight:700;color:#344054;">EU SEE AI Copilot</span>
+            <span title="This Copilot is still being developed. Some features and answers may change."
+                  style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
+                         background:#FFF4D6;border:1px solid #F2D38A;color:#8A5A00;
+                         font-size:10px;font-weight:700;letter-spacing:.04em;line-height:1.5;">
+              BETA
+            </span>
+          </div>
           <div style="font-size:14px;color:#667085;">Ask me about EU SEE Data.</div>
-          <div style="font-size:12px;color:#667085;">Please refer to the user manual to understand what I can and cannot answer.</div>
+          <div style="font-size:12px;color:#667085;">This tool is still in development. Some features and responses may change. Please refer to the user manual for its capabilities and limitations.</div>
         </div>
         """,
         unsafe_allow_html=True,
