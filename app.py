@@ -1161,20 +1161,15 @@ def render_classic_filter_header():
 
 def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> pd.Series:
     """
-    Boolean table search across all visible Data Preview columns.
+    Search every table column with AND, OR, NOT and exact quoted phrases.
 
-    Supported:
-    - AND: Kenya AND negative
-    - OR: Kenya OR Uganda
-    - NOT: Kenya NOT positive
-    - quoted phrases: "civil society" AND Kenya
-
-    Default behavior:
-    - Multiple words without operators are treated as AND.
-      Example: Kenya negative = Kenya AND negative
+    Boolean precedence is NOT > AND > OR. Adjacent terms are treated as AND,
+    so simple multi-word searches remain intuitive (e.g. Kenya protest).
     """
-    if table_df is None or table_df.empty:
+    if table_df is None:
         return pd.Series(dtype=bool)
+    if table_df.empty:
+        return pd.Series(False, index=table_df.index)
 
     query = str(search_text or "").strip()
     if not query:
@@ -1185,80 +1180,80 @@ def _build_fast_table_search_mask(table_df: pd.DataFrame, search_text: str) -> p
         if (
             pd.api.types.is_object_dtype(table_df[col])
             or pd.api.types.is_string_dtype(table_df[col])
-            or pd.api.types.is_categorical_dtype(table_df[col])
+            or isinstance(table_df[col].dtype, pd.CategoricalDtype)
             or pd.api.types.is_numeric_dtype(table_df[col])
             or pd.api.types.is_datetime64_any_dtype(table_df[col])
         )
     ]
-
     if not searchable_cols:
         return pd.Series(False, index=table_df.index)
 
-    # Build one searchable text string per row
-    row_text = pd.Series("", index=table_df.index)
-
+    row_text = pd.Series("", index=table_df.index, dtype="object")
     for col in searchable_cols:
-        row_text = row_text + " " + (
-            table_df[col]
-            .fillna("")
-            .astype(str)
-            .str.lower()
-        )
+        row_text = row_text + " " + table_df[col].fillna("").astype(str).str.casefold()
 
-    # Tokenize quoted phrases and Boolean operators
-    tokens = re.findall(r'"[^"]+"|\bAND\b|\bOR\b|\bNOT\b|[^\s]+', query, flags=re.IGNORECASE)
-
+    tokens = re.findall(r'"[^"]*"|\bAND\b|\bOR\b|\bNOT\b|[^\s"]+|"[^"]*', query, flags=re.IGNORECASE)
     if not tokens:
         return pd.Series(True, index=table_df.index)
 
-    def term_mask(term: str) -> pd.Series:
-        term = term.strip().strip('"').lower()
-        if not term:
-            return pd.Series(True, index=table_df.index)
-        return row_text.str.contains(term, regex=False, na=False)
+    # Reject malformed quotes/operators rather than silently returning misleading results.
+    if any(token.count('"') == 1 for token in tokens):
+        raise ValueError('Close exact phrases with a quotation mark (").')
+    normalized = [t.upper() if t.upper() in {"AND", "OR", "NOT"} else t for t in tokens]
+    if normalized[0] in {"AND", "OR"} or normalized[-1] in {"AND", "OR", "NOT"}:
+        raise ValueError("Boolean operators must appear between search terms.")
+    for i, token in enumerate(normalized):
+        if token in {"AND", "OR"} and (i == 0 or i == len(normalized)-1 or normalized[i-1] in {"AND", "OR", "NOT"} or normalized[i+1] in {"AND", "OR"}):
+            raise ValueError("Use AND, OR and NOT between valid search terms.")
+        if token == "NOT" and (i == len(normalized)-1 or normalized[i+1] in {"AND", "OR", "NOT"}):
+            raise ValueError("NOT must be followed by a search term.")
 
-    # If no Boolean operators are used, default to AND search
-    has_boolean = any(t.upper() in {"AND", "OR", "NOT"} for t in tokens)
+    def term_mask(token):
+        term = token[1:-1] if token.startswith('"') and token.endswith('"') else token
+        return row_text.str.contains(term.casefold(), regex=False, na=False)
 
-    if not has_boolean:
-        mask = pd.Series(True, index=table_df.index)
-        for term in tokens:
-            mask &= term_mask(term)
-        return mask
+    # Recursive-descent parser: unary NOT, then AND (including implicit AND), then OR.
+    position = 0
 
-    # Boolean parser: left-to-right evaluation
-    mask = None
-    current_op = "AND"
-    negate_next = False
+    def parse_primary():
+        nonlocal position
+        if position >= len(normalized) or normalized[position] in {"AND", "OR", "NOT"}:
+            raise ValueError("Expected a search term.")
+        token = normalized[position]
+        position += 1
+        return term_mask(token)
 
-    for token in tokens:
-        upper = token.upper()
+    def parse_unary():
+        nonlocal position
+        if position < len(normalized) and normalized[position] == "NOT":
+            position += 1
+            return ~parse_unary()
+        return parse_primary()
 
-        if upper in {"AND", "OR"}:
-            current_op = upper
-            continue
+    def parse_and():
+        nonlocal position
+        result = parse_unary()
+        while position < len(normalized) and normalized[position] not in {"OR"}:
+            if normalized[position] == "AND":
+                position += 1
+                result &= parse_unary()
+            elif normalized[position] == "NOT" or normalized[position] not in {"OR"}:
+                # Adjacent terms are implicitly ANDed.
+                result &= parse_unary()
+        return result
 
-        if upper == "NOT":
-            negate_next = True
-            continue
+    def parse_or():
+        nonlocal position
+        result = parse_and()
+        while position < len(normalized) and normalized[position] == "OR":
+            position += 1
+            result |= parse_and()
+        return result
 
-        this_mask = term_mask(token)
-
-        if negate_next:
-            this_mask = ~this_mask
-            negate_next = False
-
-        if mask is None:
-            mask = this_mask
-        elif current_op == "AND":
-            mask &= this_mask
-        elif current_op == "OR":
-            mask |= this_mask
-
-    if mask is None:
-        return pd.Series(True, index=table_df.index)
-
-    return mask
+    result = parse_or()
+    if position != len(normalized):
+        raise ValueError("Unable to interpret the complete search expression.")
+    return result
 
 def render_professional_data_preview(
     df,
@@ -1268,9 +1263,8 @@ def render_professional_data_preview(
 ):
     """Render a clean, searchable table with clickable report links."""
 
-    if df is None or df.empty:
-        st.info("No records are available for the current filter selection.")
-        return
+    if df is None:
+        df = pd.DataFrame()
 
     DATA_PREVIEW_STANDARD_HEIGHT = 460
 
@@ -1481,16 +1475,31 @@ def render_professional_data_preview(
         # -----------------------------------------------------
         # SEARCH
         # -----------------------------------------------------
+        st.markdown("**Search alerts**")
         search_text = st.text_input(
-            "Search table",
+            "Search alerts",
             value="",
-            placeholder=(
-                'Use Boolean search, e.g. Kenya AND negative, '
-                'Uganda OR Kenya, '
-                '"civil society" NOT positive.'
-            ),
+            placeholder="Enter keywords or phrases...",
+            label_visibility="collapsed",
             key=f"{key}_search",
         )
+        st.caption(
+            'Use AND to narrow your search, OR to broaden it, NOT to exclude terms, '
+            'and quotation marks (" ") to search for exact phrases.'
+        )
+        with st.expander("ⓘ View search examples", expanded=False):
+            st.markdown(
+                """
+                <div style="background:#F8F5FA;border:1px solid #E7D4F1;border-radius:12px;padding:12px 14px;color:#344054;font-family:var(--eusee-font);">
+                  <p><strong style="color:#660094;">AND</strong> &nbsp; <b>Kenya AND protest</b><br><span style="color:#667085;">Finds records containing both terms.</span></p>
+                  <p><strong style="color:#660094;">OR</strong> &nbsp; <b>Uganda OR Kenya</b><br><span style="color:#667085;">Finds records containing either or both terms.</span></p>
+                  <p><strong style="color:#660094;">NOT</strong> &nbsp; <b>protest NOT violence</b><br><span style="color:#667085;">Finds records containing protest but excludes violence.</span></p>
+                  <p><strong style="color:#660094;">" "</strong> &nbsp; <b>"civil society"</b><br><span style="color:#667085;">Finds records containing the exact phrase.</span></p>
+                  <span style="color:#667085;">Use Boolean operators in uppercase.</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
         table_df = display_df.copy()
         active_filter_rows = len(table_df)
@@ -1499,20 +1508,20 @@ def render_professional_data_preview(
             str(search_text or "").split()
         ).strip()
 
+        search_error = None
         if search_text_clean:
-            table_df = table_df.loc[
-                _build_fast_table_search_mask(
-                    table_df,
-                    search_text_clean,
-                )
-            ].copy()
+            try:
+                table_df = table_df.loc[
+                    _build_fast_table_search_mask(table_df, search_text_clean)
+                ].copy()
+            except ValueError as exc:
+                search_error = str(exc)
+                table_df = table_df.iloc[0:0].copy()
 
         table_view = table_df.copy()
-
-        st.caption(
-            f"Displaying {len(table_view):,} matching records "
-            f"from {active_filter_rows:,} active-filter records. (Global filters selected do not affect the records displayed in the table below.)"
-        )
+        if search_error:
+            st.warning(f"Search syntax: {search_error}")
+        st.caption(f"Showing {len(table_view):,} of {active_filter_rows:,} alerts")
 
         # -----------------------------------------------------
         # ALERT-IMPACT STYLING
@@ -10833,8 +10842,8 @@ if tab_overview is not None:
             }
                 # keep only existing columns, then rename
             overview_table_df = (
-                data
-                .loc[:, [c for c in cols_rename_map.keys() if c in data.columns]]
+                filtered_global
+                .loc[:, [c for c in cols_rename_map.keys() if c in filtered_global.columns]]
                 .rename(columns=cols_rename_map)
             )
    
@@ -11237,10 +11246,9 @@ if tab_negative is not None:
                     "Type of event": "Types of negative events",
                     "Permalink": "Report Link"          
                 }
-                # Build the Negative Alerts table independently of all global and
-                # tab-specific filters. The table always loads the full accessible
-                # dataset and applies only the Negative alert-impact condition.
-                negative_table_df = data.copy()
+                # Start from the global-filtered records, then constrain this
+                # tab's searchable table to negative alerts only.
+                negative_table_df = filtered_global.copy()
                 if "alert-impact" in negative_table_df.columns:
                     negative_table_df = negative_table_df[
                         negative_table_df["alert-impact"]
