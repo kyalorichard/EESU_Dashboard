@@ -1335,10 +1335,10 @@ def render_professional_data_preview(
             st.markdown(
                 """
                 <div style="background:#F8F5FA;border:1px solid #E7D4F1;border-radius:12px;padding:12px 14px;color:#344054;font-family:var(--eusee-font);">
-                  <p><strong style="color:#660094;">AND</strong> &nbsp; <b>Kenya AND protest</b><br><span style="color:#667085;">Finds records containing both terms.</span></p>
-                  <p><strong style="color:#660094;">OR</strong> &nbsp; <b>Uganda OR Kenya</b><br><span style="color:#667085;">Finds records containing either or both terms.</span></p>
-                  <p><strong style="color:#660094;">NOT</strong> &nbsp; <b>protest NOT violence</b><br><span style="color:#667085;">Finds records containing protest but excludes violence.</span></p>
-                  <p><strong style="color:#660094;">" "</strong> &nbsp; <b>"civil society"</b><br><span style="color:#667085;">Finds records containing the exact phrase.</span></p>
+                  <p><strong style="color:#660094;">AND</strong> &nbsp; <b>Kenya AND protest</b><br><span style="color:#667085;">Finds alerts containing both terms.</span></p>
+                  <p><strong style="color:#660094;">OR</strong> &nbsp; <b>Uganda OR Kenya</b><br><span style="color:#667085;">Finds alerts containing either or both terms.</span></p>
+                  <p><strong style="color:#660094;">NOT</strong> &nbsp; <b>protest NOT violence</b><br><span style="color:#667085;">Finds alerts containing protest but excludes violence.</span></p>
+                  <p><strong style="color:#660094;">" "</strong> &nbsp; <b>"civil society"</b><br><span style="color:#667085;">Finds alerts containing the exact phrase.</span></p>
                   <span style="color:#667085;">Use Boolean operators in uppercase.</span>
                 </div>
                 """,
