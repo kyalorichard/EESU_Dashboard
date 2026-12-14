@@ -8073,10 +8073,8 @@ def create_h_stacked_bar(
     max_pct = float(df.groupby(y)["percent_value"].sum().max()) if not df.empty else 0
     axis_max = _nice_percent_axis_max(max_pct)
     height = _standard_chart_height(horizontal)
-    # Give the six-row enabling-principle chart enough vertical room for
-    # external callouts. Other charts retain their standard dimensions.
-    if horizontal and external_small_labels:
-        height = max(height, 620)
+    # Preserve the existing chart dimensions; external labels fit within
+    # the existing footprint.
 
     categories = sorted(df[color_col].dropna().unique())
     category_colors = CHART_COLORS
@@ -8092,13 +8090,21 @@ def create_h_stacked_bar(
         label_color = readable_stacked_bar_label_color(bar_color)
 
         fig.add_trace(go.Bar(
-            width=0.62 if (horizontal and external_small_labels) else 0.85,
+            width=0.85,
             x=df_cat["percent_value"] if horizontal else df_cat[y],
             y=df_cat[y] if horizontal else df_cat["percent_value"],
             name=cat,
             orientation="h" if horizontal else "v",
             marker_color=bar_color,
-            text=df_cat["percent_label"],
+            text=(
+                df_cat["percent_value"].map(
+                    lambda v: f"{v:.1f}%"
+                    if (not external_small_labels or v >= small_label_threshold)
+                    else ""
+                )
+                if external_small_labels
+                else df_cat["percent_label"]
+            ),
             customdata=np.stack([df_cat["raw_count"], df_cat["percent_value"]], axis=-1),
             textposition="inside",
             insidetextanchor="middle",
@@ -8115,13 +8121,8 @@ def create_h_stacked_bar(
     fig.update_layout(
         barmode="stack",
         height=height,
-        # Wider left/right margins keep long principle names and external
-        # callouts inside the figure instead of clipping or crowding them.
-        margin=(
-            dict(l=300, r=135, t=54, b=70)
-            if horizontal and external_small_labels
-            else dict(l=120 if horizontal else 20, r=20, t=20, b=20)
-        ),
+        # Preserve the existing dashboard chart margins and footprint.
+        margin=dict(l=120 if horizontal else 20, r=20, t=20, b=20),
     )
 
     if horizontal:
@@ -8172,14 +8173,9 @@ def create_h_stacked_bar(
         )
 
         if external_small_labels:
-            # Match the approved mockup:
-            # - tiny first segments: callout above the bar start;
-            # - tiny middle/end segments: callout to the right of the segment;
-            # - larger segments: percentage stays inside the bar.
-            #
-            # The taller chart creates enough vertical separation between rows.
-            # Each row has at most one first-segment callout and one right-side
-            # callout lane, avoiding the overlapping annotation pattern.
+            # Match the supplied mockup without changing chart dimensions:
+            # small leading segments are called out above the bar; small
+            # middle/trailing segments are called out to the right.
             row_labels = list(dict.fromkeys(df[y].tolist()))
             for row_label in row_labels:
                 row_data = df[df[y] == row_label]
@@ -8203,64 +8199,50 @@ def create_h_stacked_bar(
                         continue
 
                     bar_color = category_colors.get(cat, "#660094")
-                    is_first_segment = segment_start <= 1e-9
 
-                    if is_first_segment:
-                        # Keep the callout directly above the tiny first block.
+                    if segment_start <= 1e-9:
                         fig.add_annotation(
                             x=segment_start + value / 2,
                             y=row_label,
-                            xref="x",
-                            yref="y",
+                            xref="x", yref="y",
                             text=f"{value:.1f}%",
-                            showarrow=True,
-                            arrowhead=0,
-                            arrowsize=1,
-                            arrowwidth=1.4,
-                            arrowcolor=bar_color,
-                            ax=0,
-                            ay=-27,
+                            showarrow=True, arrowhead=0,
+                            arrowwidth=1.3, arrowcolor=bar_color,
+                            ax=0, ay=-27,
                             bgcolor="#FFFFFF",
-                            bordercolor=bar_color,
-                            borderwidth=1.5,
+                            bordercolor=bar_color, borderwidth=1.3,
                             borderpad=4,
-                            font=dict(family=CHART_FONT, size=12, color=bar_color),
-                            xanchor="center",
-                            yanchor="bottom",
+                            font=dict(family=CHART_FONT, size=11, color=bar_color),
+                            xanchor="center", yanchor="bottom",
                             name="small-segment-callout",
                         )
                     else:
-                        # Right-side callouts use a fixed horizontal lane.
-                        # If a row ever has multiple small non-leading
-                        # segments, stagger them vertically by one lane.
-                        lane_offset = right_callout_index * 22
+                        # Keep right-side labels in a consistent lane. Stagger
+                        # only if multiple small non-leading segments share a row.
+                        lane_offsets = [0, 18, -18, 30, -30]
+                        lane_offset = lane_offsets[
+                            right_callout_index % len(lane_offsets)
+                        ]
                         fig.add_annotation(
                             x=segment_end,
                             y=row_label,
-                            xref="x",
-                            yref="y",
+                            xref="x", yref="y",
                             text=f"{value:.1f}%",
-                            showarrow=True,
-                            arrowhead=0,
-                            arrowsize=1,
-                            arrowwidth=1.4,
-                            arrowcolor=bar_color,
-                            ax=52,
-                            ay=-lane_offset,
+                            showarrow=True, arrowhead=0,
+                            arrowwidth=1.3, arrowcolor=bar_color,
+                            ax=48, ay=lane_offset,
                             bgcolor="#FFFFFF",
-                            bordercolor=bar_color,
-                            borderwidth=1.5,
+                            bordercolor=bar_color, borderwidth=1.3,
                             borderpad=4,
-                            font=dict(family=CHART_FONT, size=12, color=bar_color),
-                            xanchor="left",
-                            yanchor="middle",
+                            font=dict(family=CHART_FONT, size=11, color=bar_color),
+                            xanchor="left", yanchor="middle",
                             name="small-segment-callout",
                         )
                         right_callout_index += 1
 
-            # Reserve enough room for right-side labels and retain a clean
-            # 0–50% scale matching the approved reference.
+            # Keep the reference 0–50% scale and allow a small callout gutter.
             fig.update_xaxes(range=[0, max(axis_max, 50) + 3])
+
     else:
         fig.update_yaxes(title="", ticksuffix="%", range=[0, axis_max])
 
@@ -10939,20 +10921,6 @@ if tab_overview is not None:
                         "selected date range and other active filters."
                     )
             else:
-                # On narrow layouts, suppress external callout annotations to
-                # prevent crowding; the underlying segments remain hoverable.
-                st.markdown(
-                    """
-                    <style>
-                    @media (max-width: 900px) {
-                      .st-key-tab1_chart2 .annotation {
-                        display: none !important;
-                      }
-                    }
-                    </style>
-                    """,
-                    unsafe_allow_html=True,
-                )
                 fig12 = create_h_stacked_bar(
                     a2,
                     y="enabling-principle",
