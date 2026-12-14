@@ -36,7 +36,10 @@ the user asks for a recap. Focus on the new question and the information it need
 Use very simple, natural language that a general audience can understand. Prefer
 short sentences and familiar words. Explain necessary terms in plain language. Avoid
 technical jargon, bureaucratic phrases, inflated wording, long introductions and
-repeating the question. Put the main answer first. Use concise bullets only when they
+repeating the question. For search requests, do not repeat or turn the user's search
+query into a heading. Start naturally with a brief phrase such as "I found...", then
+state what the data returned. Use the exact number of matches only when it is available
+in the query results. Put the main answer first. Use concise bullets only when they
 make the answer easier to scan. Remove filler and do not restate the same finding.
 Answer the user's actual question first. Do not turn every question into a general
 statistical profile of the dataset. When users ask about civic space developments,
@@ -732,7 +735,7 @@ def _sanitize_assistant_answer(answer: str) -> str:
     return text
 def _fallback_answer_from_tasks(question: str, tasks: list[dict]) -> str:
     """Produce a conservative evidence summary if the model emits a broken answer."""
-    sections = ["## Results"]
+    sections = ["I found the following results in the available data:"]
     if not tasks:
         return ("I could not complete the requested dataset analysis. No usable query "
                 "results were returned, so I cannot report a verified count or pattern.")
@@ -873,7 +876,10 @@ def _call_ai(client, model, alerts_df, cfr_df, messages, question) -> dict:
     final_instruction = (
         "Write the final user-facing answer now. Address every requested part of the "
         "original question, separately and in order. Use very plain language, short "
-        "sentences and familiar words. Remove filler, jargon and repeated findings. "
+        "sentences and familiar words. For search requests, do not repeat the search "
+        "query or use it as a heading; begin with a natural phrase such as 'I found...' "
+        "and then summarise the matching results. Do not claim a match count unless it "
+        "appears in the computed results. Remove filler, jargon and repeated findings. "
         "For alert records, write the alert title as a Markdown link using the source "
         "URL in that same record. Do not print a separate URL list or repeat alert links. "
         "Do not narrate work in progress. Do not print tool calls, function names, JSON "
